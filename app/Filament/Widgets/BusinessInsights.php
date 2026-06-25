@@ -58,10 +58,14 @@ class BusinessInsights extends Widget
         $this->filterYear = $year ?: now()->year;
     }
 
-    public static function canView(): bool
-    {
-        return Auth::user()?->isOwner() ?? false;
-    }
+   public static function canView(): bool
+{
+    return false;
+}
+//  public static function canView(): bool
+//     {
+//         return Auth::user()?->isOwner() ?? false;
+//     }
 
     public function getInsights(): array
     {

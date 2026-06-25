@@ -192,7 +192,9 @@
                     <span
                         class="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold"
                     >
-                        Perbandingan periode
+                        <?php echo e($period['comparison_mode']
+                            ?? 'Perbandingan periode'); ?>
+
                     </span>
 
                     <span
@@ -219,10 +221,25 @@
                 </p>
 
                 <p class="mt-2 text-sm font-bold">
-                    <?php echo e($period['previous_label']
-                        ?? '-'); ?>
+                    <?php echo e($period['previous_label'] ?? '-'); ?>
 
                 </p>
+
+                <p
+                    class="mt-2 text-xs leading-5 text-amber-50/70"
+                >
+                    <?php echo e($period['comparison_note']
+                        ?? 'Perbandingan dengan periode sebelumnya.'); ?>
+
+                </p>
+
+                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($period['is_month_to_date'] ?? false): ?>
+                    <span
+                        class="mt-3 inline-flex rounded-full border border-emerald-300/30 bg-emerald-300/10 px-3 py-1.5 text-xs font-bold text-emerald-100"
+                    >
+                        Month-to-Date Aktif
+                    </span>
+                <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
             </div>
         </div>
     </section>
@@ -235,31 +252,33 @@
         <?php echo e($this->form); ?>
 
 
-        <div class="mt-5 flex justify-end">
-            <?php if (isset($component)) { $__componentOriginal6330f08526bbb3ce2a0da37da512a11f = $component; } ?>
+     <div
+    class="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end"
+>
+    <?php if (isset($component)) { $__componentOriginal6330f08526bbb3ce2a0da37da512a11f = $component; } ?>
 <?php if (isset($attributes)) { $__attributesOriginal6330f08526bbb3ce2a0da37da512a11f = $attributes; } ?>
-<?php $component = Illuminate\View\AnonymousComponent::resolve(['view' => 'filament::components.button.index','data' => ['type' => 'submit','size' => 'lg','icon' => 'heroicon-o-arrow-path','wire:loading.attr' => 'disabled','wire:target' => 'refreshAnalysis']] + (isset($attributes) && $attributes instanceof Illuminate\View\ComponentAttributeBag ? $attributes->all() : [])); ?>
+<?php $component = Illuminate\View\AnonymousComponent::resolve(['view' => 'filament::components.button.index','data' => ['type' => 'button','wire:click' => 'exportPdf','wire:loading.attr' => 'disabled','wire:target' => 'exportPdf','color' => 'gray','size' => 'lg','icon' => 'heroicon-o-document-arrow-down']] + (isset($attributes) && $attributes instanceof Illuminate\View\ComponentAttributeBag ? $attributes->all() : [])); ?>
 <?php $component->withName('filament::button'); ?>
 <?php if ($component->shouldRender()): ?>
 <?php $__env->startComponent($component->resolveView(), $component->data()); ?>
 <?php if (isset($attributes) && $attributes instanceof Illuminate\View\ComponentAttributeBag): ?>
 <?php $attributes = $attributes->except(\Illuminate\View\AnonymousComponent::ignoredParameterNames()); ?>
 <?php endif; ?>
-<?php $component->withAttributes(['type' => 'submit','size' => 'lg','icon' => 'heroicon-o-arrow-path','wire:loading.attr' => 'disabled','wire:target' => 'refreshAnalysis']); ?>
-                <span
-                    wire:loading.remove
-                    wire:target="refreshAnalysis"
-                >
-                    Proses Analisis
-                </span>
+<?php $component->withAttributes(['type' => 'button','wire:click' => 'exportPdf','wire:loading.attr' => 'disabled','wire:target' => 'exportPdf','color' => 'gray','size' => 'lg','icon' => 'heroicon-o-document-arrow-down']); ?>
+        <span
+            wire:loading.remove
+            wire:target="exportPdf"
+        >
+            Unduh Laporan BI
+        </span>
 
-                <span
-                    wire:loading
-                    wire:target="refreshAnalysis"
-                >
-                    Menganalisis Data...
-                </span>
-             <?php echo $__env->renderComponent(); ?>
+        <span
+            wire:loading
+            wire:target="exportPdf"
+        >
+            Membuat PDF...
+        </span>
+     <?php echo $__env->renderComponent(); ?>
 <?php endif; ?>
 <?php if (isset($__attributesOriginal6330f08526bbb3ce2a0da37da512a11f)): ?>
 <?php $attributes = $__attributesOriginal6330f08526bbb3ce2a0da37da512a11f; ?>
@@ -269,10 +288,47 @@
 <?php $component = $__componentOriginal6330f08526bbb3ce2a0da37da512a11f; ?>
 <?php unset($__componentOriginal6330f08526bbb3ce2a0da37da512a11f); ?>
 <?php endif; ?>
-        </div>
+
+    <?php if (isset($component)) { $__componentOriginal6330f08526bbb3ce2a0da37da512a11f = $component; } ?>
+<?php if (isset($attributes)) { $__attributesOriginal6330f08526bbb3ce2a0da37da512a11f = $attributes; } ?>
+<?php $component = Illuminate\View\AnonymousComponent::resolve(['view' => 'filament::components.button.index','data' => ['type' => 'submit','size' => 'lg','icon' => 'heroicon-o-arrow-path','wire:loading.attr' => 'disabled','wire:target' => 'refreshAnalysis']] + (isset($attributes) && $attributes instanceof Illuminate\View\ComponentAttributeBag ? $attributes->all() : [])); ?>
+<?php $component->withName('filament::button'); ?>
+<?php if ($component->shouldRender()): ?>
+<?php $__env->startComponent($component->resolveView(), $component->data()); ?>
+<?php if (isset($attributes) && $attributes instanceof Illuminate\View\ComponentAttributeBag): ?>
+<?php $attributes = $attributes->except(\Illuminate\View\AnonymousComponent::ignoredParameterNames()); ?>
+<?php endif; ?>
+<?php $component->withAttributes(['type' => 'submit','size' => 'lg','icon' => 'heroicon-o-arrow-path','wire:loading.attr' => 'disabled','wire:target' => 'refreshAnalysis']); ?>
+        <span
+            wire:loading.remove
+            wire:target="refreshAnalysis"
+        >
+            Proses Analisis
+        </span>
+
+        <span
+            wire:loading
+            wire:target="refreshAnalysis"
+        >
+            Menganalisis Data...
+        </span>
+     <?php echo $__env->renderComponent(); ?>
+<?php endif; ?>
+<?php if (isset($__attributesOriginal6330f08526bbb3ce2a0da37da512a11f)): ?>
+<?php $attributes = $__attributesOriginal6330f08526bbb3ce2a0da37da512a11f; ?>
+<?php unset($__attributesOriginal6330f08526bbb3ce2a0da37da512a11f); ?>
+<?php endif; ?>
+<?php if (isset($__componentOriginal6330f08526bbb3ce2a0da37da512a11f)): ?>
+<?php $component = $__componentOriginal6330f08526bbb3ce2a0da37da512a11f; ?>
+<?php unset($__componentOriginal6330f08526bbb3ce2a0da37da512a11f); ?>
+<?php endif; ?>
+</div>
     </form>
 
     <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(! empty($analysis)): ?>
+        
+        <?php echo $__env->make('filament.pages.partials.bi-presentation-summary', array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
+
         
         <section>
             <div
@@ -473,7 +529,7 @@
                 <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
             </div>
         </section>
-
+<?php echo $__env->make('filament.pages.partials.bi-trend-analysis', array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
         
         <section>
             <div class="mb-4">
@@ -894,10 +950,9 @@
                                 >
                                     <div
                                         class="flex h-full items-center justify-end rounded-full bg-gradient-to-r from-amber-700 to-amber-500 px-3 text-xs font-bold text-white"
-                                        style="width: <?php echo e(max(
-                                            4,
-                                            $currentWidth
-                                        )); ?>%;"
+                                        style="width: <?php echo e($comparison['current'] > 0
+                                            ? max(4, $currentWidth)
+                                            : 0); ?>%;"
                                     >
                                     </div>
                                 </div>
@@ -933,10 +988,9 @@
                                 >
                                     <div
                                         class="h-full rounded-full bg-gray-400 dark:bg-gray-600"
-                                        style="width: <?php echo e(max(
-                                            4,
-                                            $previousWidth
-                                        )); ?>%;"
+                                        style="width: <?php echo e($comparison['previous'] > 0
+                                            ? max(4, $previousWidth)
+                                            : 0); ?>%;"
                                     >
                                     </div>
                                 </div>

@@ -165,7 +165,8 @@
                     <span
                         class="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold"
                     >
-                        Perbandingan periode
+                        {{ $period['comparison_mode']
+                            ?? 'Perbandingan periode' }}
                     </span>
 
                     <span
@@ -192,9 +193,23 @@
                 </p>
 
                 <p class="mt-2 text-sm font-bold">
-                    {{ $period['previous_label']
-                        ?? '-' }}
+                    {{ $period['previous_label'] ?? '-' }}
                 </p>
+
+                <p
+                    class="mt-2 text-xs leading-5 text-amber-50/70"
+                >
+                    {{ $period['comparison_note']
+                        ?? 'Perbandingan dengan periode sebelumnya.' }}
+                </p>
+
+                @if ($period['is_month_to_date'] ?? false)
+                    <span
+                        class="mt-3 inline-flex rounded-full border border-emerald-300/30 bg-emerald-300/10 px-3 py-1.5 text-xs font-bold text-emerald-100"
+                    >
+                        Month-to-Date Aktif
+                    </span>
+                @endif
             </div>
         </div>
     </section>
@@ -206,32 +221,61 @@
     >
         {{ $this->form }}
 
-        <div class="mt-5 flex justify-end">
-            <x-filament::button
-                type="submit"
-                size="lg"
-                icon="heroicon-o-arrow-path"
-                wire:loading.attr="disabled"
-                wire:target="refreshAnalysis"
-            >
-                <span
-                    wire:loading.remove
-                    wire:target="refreshAnalysis"
-                >
-                    Proses Analisis
-                </span>
+     <div
+    class="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end"
+>
+    <x-filament::button
+        type="button"
+        wire:click="exportPdf"
+        wire:loading.attr="disabled"
+        wire:target="exportPdf"
+        color="gray"
+        size="lg"
+        icon="heroicon-o-document-arrow-down"
+    >
+        <span
+            wire:loading.remove
+            wire:target="exportPdf"
+        >
+            Unduh Laporan BI
+        </span>
 
-                <span
-                    wire:loading
-                    wire:target="refreshAnalysis"
-                >
-                    Menganalisis Data...
-                </span>
-            </x-filament::button>
-        </div>
+        <span
+            wire:loading
+            wire:target="exportPdf"
+        >
+            Membuat PDF...
+        </span>
+    </x-filament::button>
+
+    <x-filament::button
+        type="submit"
+        size="lg"
+        icon="heroicon-o-arrow-path"
+        wire:loading.attr="disabled"
+        wire:target="refreshAnalysis"
+    >
+        <span
+            wire:loading.remove
+            wire:target="refreshAnalysis"
+        >
+            Proses Analisis
+        </span>
+
+        <span
+            wire:loading
+            wire:target="refreshAnalysis"
+        >
+            Menganalisis Data...
+        </span>
+    </x-filament::button>
+</div>
     </form>
 
     @if (! empty($analysis))
+        {{-- Ringkasan Keputusan, Data Pendukung, dan Kesiapan Analisis --}}
+        @include('filament.pages.partials.bi-presentation-summary')
+
         {{-- KPI --}}
         <section>
             <div
@@ -377,7 +421,7 @@
                 @endforeach
             </div>
         </section>
-
+@include('filament.pages.partials.bi-trend-analysis')
         {{-- Insights --}}
         <section>
             <div class="mb-4">
@@ -751,10 +795,9 @@
                                 >
                                     <div
                                         class="flex h-full items-center justify-end rounded-full bg-gradient-to-r from-amber-700 to-amber-500 px-3 text-xs font-bold text-white"
-                                        style="width: {{ max(
-                                            4,
-                                            $currentWidth
-                                        ) }}%;"
+                                        style="width: {{ $comparison['current'] > 0
+                                            ? max(4, $currentWidth)
+                                            : 0 }}%;"
                                     >
                                     </div>
                                 </div>
@@ -788,10 +831,9 @@
                                 >
                                     <div
                                         class="h-full rounded-full bg-gray-400 dark:bg-gray-600"
-                                        style="width: {{ max(
-                                            4,
-                                            $previousWidth
-                                        ) }}%;"
+                                        style="width: {{ $comparison['previous'] > 0
+                                            ? max(4, $previousWidth)
+                                            : 0 }}%;"
                                     >
                                     </div>
                                 </div>

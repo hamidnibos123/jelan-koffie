@@ -5,6 +5,9 @@ namespace App\Filament\Pages;
 use App\Models\DailyClosing;
 use App\Models\Purchase;
 use App\Models\Sale;
+use App\Services\BiPresentationBuilder;
+use App\Services\BiTrendAnalyzer;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Filament\Forms;
 use Filament\Forms\Concerns\InteractsWithForms;
@@ -13,6 +16,7 @@ use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use Throwable;
 
 class BusinessIntelligence extends Page implements HasForms
@@ -57,13 +61,18 @@ class BusinessIntelligence extends Page implements HasForms
 
     public static function canAccess(): bool
     {
-        return auth()->check()
-            && auth()->user()->isOwner();
+        $user = Auth::user();
+
+        return $user !== null
+            && $user->isOwner();
     }
 
     public static function shouldRegisterNavigation(): bool
     {
-        return auth()->user()?->isOwner() ?? false;
+        $user = Auth::user();
+
+        return $user !== null
+            && $user->isOwner();
     }
 
     public function mount(): void
@@ -122,12 +131,10 @@ class BusinessIntelligence extends Page implements HasForms
                             ->native(false)
                             ->displayFormat('d/m/Y')
                             ->visible(
-                                fn (callable $get): bool =>
-                                    $get('filter_type') === 'date'
+                                fn (callable $get): bool => $get('filter_type') === 'date'
                             )
                             ->required(
-                                fn (callable $get): bool =>
-                                    $get('filter_type') === 'date'
+                                fn (callable $get): bool => $get('filter_type') === 'date'
                             ),
 
                         Forms\Components\Select::make(
@@ -140,12 +147,10 @@ class BusinessIntelligence extends Page implements HasForms
                             ->native(false)
                             ->searchable()
                             ->visible(
-                                fn (callable $get): bool =>
-                                    $get('filter_type') === 'month'
+                                fn (callable $get): bool => $get('filter_type') === 'month'
                             )
                             ->required(
-                                fn (callable $get): bool =>
-                                    $get('filter_type') === 'month'
+                                fn (callable $get): bool => $get('filter_type') === 'month'
                             ),
 
                         Forms\Components\Select::make(
@@ -158,26 +163,24 @@ class BusinessIntelligence extends Page implements HasForms
                             ->native(false)
                             ->searchable()
                             ->visible(
-                                fn (callable $get): bool =>
-                                    in_array(
-                                        $get('filter_type'),
-                                        [
-                                            'month',
-                                            'year',
-                                        ],
-                                        true
-                                    )
+                                fn (callable $get): bool => in_array(
+                                    $get('filter_type'),
+                                    [
+                                        'month',
+                                        'year',
+                                    ],
+                                    true
+                                )
                             )
                             ->required(
-                                fn (callable $get): bool =>
-                                    in_array(
-                                        $get('filter_type'),
-                                        [
-                                            'month',
-                                            'year',
-                                        ],
-                                        true
-                                    )
+                                fn (callable $get): bool => in_array(
+                                    $get('filter_type'),
+                                    [
+                                        'month',
+                                        'year',
+                                    ],
+                                    true
+                                )
                             ),
 
                         Forms\Components\DatePicker::make(
@@ -187,12 +190,10 @@ class BusinessIntelligence extends Page implements HasForms
                             ->native(false)
                             ->displayFormat('d/m/Y')
                             ->visible(
-                                fn (callable $get): bool =>
-                                    $get('filter_type') === 'range'
+                                fn (callable $get): bool => $get('filter_type') === 'range'
                             )
                             ->required(
-                                fn (callable $get): bool =>
-                                    $get('filter_type') === 'range'
+                                fn (callable $get): bool => $get('filter_type') === 'range'
                             ),
 
                         Forms\Components\DatePicker::make(
@@ -202,12 +203,10 @@ class BusinessIntelligence extends Page implements HasForms
                             ->native(false)
                             ->displayFormat('d/m/Y')
                             ->visible(
-                                fn (callable $get): bool =>
-                                    $get('filter_type') === 'range'
+                                fn (callable $get): bool => $get('filter_type') === 'range'
                             )
                             ->required(
-                                fn (callable $get): bool =>
-                                    $get('filter_type') === 'range'
+                                fn (callable $get): bool => $get('filter_type') === 'range'
                             )
                             ->afterOrEqual('start_date'),
                     ])
@@ -244,6 +243,84 @@ class BusinessIntelligence extends Page implements HasForms
         }
     }
 
+    public function exportPdf()
+    {
+        try {
+            /*
+             * Ambil filter terbaru dari form agar laporan PDF
+             * selalu sesuai dengan periode yang sedang dipilih.
+             */
+            $filters = $this->form->getState();
+
+            $analysis = $this->buildAnalysis(
+                $filters
+            );
+
+            if (empty($analysis)) {
+                Notification::make()
+                    ->warning()
+                    ->title('Analisis belum tersedia')
+                    ->body(
+                        'Proses analisis terlebih dahulu sebelum mengunduh laporan.'
+                    )
+                    ->send();
+
+                return null;
+            }
+
+            /*
+             * Samakan data halaman dengan data yang diekspor.
+             */
+            $this->analysis = $analysis;
+
+            $generatedAt = now(
+                self::TIMEZONE
+            );
+
+            $pdf = Pdf::loadView(
+                'reports.business-intelligence-pdf',
+                [
+                    'analysis' => $analysis,
+
+                    'generatedAt' => $generatedAt,
+
+                    'generatedBy' => Auth::user()?->name
+    ?? 'Owner',
+                ]
+            )->setPaper(
+                'a4',
+                'landscape'
+            );
+
+            $filename = sprintf(
+                'laporan-business-intelligence-%s.pdf',
+                $generatedAt->format(
+                    'Y-m-d-His'
+                )
+            );
+
+            return response()->streamDownload(
+                fn () => print $pdf->output(),
+                $filename
+            );
+        } catch (Throwable $exception) {
+            report($exception);
+
+            Notification::make()
+                ->danger()
+                ->title('Laporan BI gagal dibuat')
+                ->body(
+                    app()->isLocal()
+                        ? $exception->getMessage()
+                        : 'Terjadi kesalahan ketika membuat laporan Business Intelligence.'
+                )
+                ->persistent()
+                ->send();
+
+            return null;
+        }
+    }
+
     private function buildAnalysis(
         array $filters
     ): array {
@@ -261,7 +338,24 @@ class BusinessIntelligence extends Page implements HasForms
             $periodEnd
         );
 
+        $isMonthToDate = $this->isCurrentMonthFilter(
+            $filters
+        );
+
+        $comparisonInfo = $this->buildComparisonInfo(
+            $filters,
+            $isMonthToDate
+        );
+
         $currentSales = $this->getSales(
+            $periodStart,
+            $periodEnd
+        );
+
+        $trendAnalysis = app(
+            BiTrendAnalyzer::class
+        )->analyze(
+            $currentSales,
             $periodStart,
             $periodEnd
         );
@@ -309,35 +403,48 @@ class BusinessIntelligence extends Page implements HasForms
             periodEnd: $periodEnd
         );
 
+        $presentation = app(
+            BiPresentationBuilder::class
+        )->build(
+            currentMetrics: $currentMetrics,
+            previousMetrics: $previousMetrics,
+            menuPerformance: $menuPerformance,
+            heatmap: $heatmap,
+            trendAnalysis: $trendAnalysis,
+            insights: $insights
+        );
+
         return [
             'period' => [
-                'label' =>
-                    $this->buildPeriodLabel(
-                        $filters,
-                        $periodStart,
-                        $periodEnd
-                    ),
+                'label' => $this->buildPeriodLabel(
+                    $filters,
+                    $periodStart,
+                    $periodEnd
+                ),
 
-                'start' =>
-                    $periodStart->format(
-                        'd/m/Y H:i'
-                    ),
+                'start' => $periodStart->format(
+                    'd/m/Y H:i'
+                ),
 
-                'end' =>
-                    $periodEnd->format(
-                        'd/m/Y H:i'
-                    ),
+                'end' => $periodEnd->format(
+                    'd/m/Y H:i'
+                ),
 
-                'previous_label' =>
-                    sprintf(
-                        '%s sampai %s',
-                        $previousStart->format(
-                            'd/m/Y'
-                        ),
-                        $previousEnd->format(
-                            'd/m/Y'
-                        )
+                'previous_label' => sprintf(
+                    '%s sampai %s',
+                    $previousStart->format(
+                        'd/m/Y'
                     ),
+                    $previousEnd->format(
+                        'd/m/Y'
+                    )
+                ),
+
+                'is_month_to_date' => $isMonthToDate,
+
+                'comparison_mode' => $comparisonInfo['mode'],
+
+                'comparison_note' => $comparisonInfo['note'],
             ],
 
             'kpis' => $this->buildKpis(
@@ -345,67 +452,59 @@ class BusinessIntelligence extends Page implements HasForms
                 $previousMetrics
             ),
 
-            'current_metrics' =>
-                $currentMetrics,
+            'current_metrics' => $currentMetrics,
 
-            'previous_metrics' =>
-                $previousMetrics,
+            'previous_metrics' => $previousMetrics,
+
+            'trend_analysis' => $trendAnalysis,
+
+            'decision_summary' => $presentation['decision_summary'],
+
+            'supporting_data' => $presentation['supporting_data'],
+
+            'data_readiness' => $presentation['data_readiness'],
 
             'insights' => $insights,
 
-            'menu_performance' =>
-                $menuPerformance,
+            'menu_performance' => $menuPerformance,
 
-            'menu_matrix_counts' =>
-                collect($menuPerformance)
-                    ->countBy('matrix')
-                    ->all(),
+            'menu_matrix_counts' => collect($menuPerformance)
+                ->countBy('matrix')
+                ->all(),
 
             'heatmap' => $heatmap,
 
             'methods' => [
                 [
-                    'name' =>
-                        'Perbandingan Periode',
+                    'name' => 'Perbandingan Periode',
 
-                    'purpose' =>
-                        'Mengukur pertumbuhan pendapatan, transaksi, item, pembelian, dan nilai rata-rata transaksi.',
+                    'purpose' => 'Mengukur pertumbuhan pendapatan, transaksi, item, pembelian, dan nilai rata-rata transaksi.',
 
-                    'formula' =>
-                        '(Nilai sekarang - nilai sebelumnya) ÷ nilai sebelumnya × 100%',
+                    'formula' => '(Nilai sekarang - nilai sebelumnya) ÷ nilai sebelumnya × 100%',
                 ],
 
                 [
-                    'name' =>
-                        'Analisis Pareto / ABC',
+                    'name' => 'Analisis Pareto / ABC',
 
-                    'purpose' =>
-                        'Menentukan menu yang memberikan kontribusi terbesar terhadap pendapatan.',
+                    'purpose' => 'Menentukan menu yang memberikan kontribusi terbesar terhadap pendapatan.',
 
-                    'formula' =>
-                        'A: sekitar 80% kontribusi, B: sekitar 15% berikutnya, C: kontribusi sisanya.',
+                    'formula' => 'A: sekitar 80% kontribusi, B: sekitar 15% berikutnya, C: kontribusi sisanya.',
                 ],
 
                 [
-                    'name' =>
-                        'Matriks Performa Menu',
+                    'name' => 'Matriks Performa Menu',
 
-                    'purpose' =>
-                        'Mengelompokkan menu berdasarkan jumlah terjual dan kontribusi pendapatan.',
+                    'purpose' => 'Mengelompokkan menu berdasarkan jumlah terjual dan kontribusi pendapatan.',
 
-                    'formula' =>
-                        'Perbandingan jumlah dan pendapatan menu terhadap median seluruh menu.',
+                    'formula' => 'Perbandingan jumlah dan pendapatan menu terhadap median seluruh menu.',
                 ],
 
                 [
-                    'name' =>
-                        'Distribusi Waktu Transaksi',
+                    'name' => 'Distribusi Waktu Transaksi',
 
-                    'purpose' =>
-                        'Mendeteksi hari dan jam dengan aktivitas transaksi tertinggi.',
+                    'purpose' => 'Mendeteksi hari dan jam dengan aktivitas transaksi tertinggi.',
 
-                    'formula' =>
-                        'Jumlah nomor nota unik untuk setiap kombinasi hari dan jam.',
+                    'formula' => 'Jumlah nomor nota unik untuk setiap kombinasi hari dan jam.',
                 ],
             ],
         ];
@@ -459,39 +558,29 @@ class BusinessIntelligence extends Page implements HasForms
         return [
             'revenue' => $revenue,
 
-            'transactions' =>
-                $transactions,
+            'transactions' => $transactions,
 
             'items' => $items,
 
-            'purchases' =>
-                $totalPurchases,
+            'purchases' => $totalPurchases,
 
-            'cash_revenue' =>
-                $cashRevenue,
+            'cash_revenue' => $cashRevenue,
 
-            'cash_purchases' =>
-                $cashPurchases,
+            'cash_purchases' => $cashPurchases,
 
-            'net_cash_flow' =>
-                $cashRevenue
+            'net_cash_flow' => $cashRevenue
                 - $cashPurchases,
 
-            'revenue_purchase_difference' =>
-                $revenue
+            'revenue_purchase_difference' => $revenue
                 - $totalPurchases,
 
-            'average_transaction' =>
-                $averageTransaction,
+            'average_transaction' => $averageTransaction,
 
-            'purchase_ratio' =>
-                $purchaseRatio,
+            'purchase_ratio' => $purchaseRatio,
 
-            'detail_rows' =>
-                $sales->count(),
+            'detail_rows' => $sales->count(),
 
-            'purchase_records' =>
-                $purchases->count(),
+            'purchase_records' => $purchases->count(),
         ];
     }
 
@@ -501,202 +590,160 @@ class BusinessIntelligence extends Page implements HasForms
     ): array {
         return [
             [
-                'label' =>
-                    'Total Pendapatan',
+                'label' => 'Total Pendapatan',
 
-                'value' =>
-                    'Rp '
-                    . number_format(
+                'value' => 'Rp '
+                    .number_format(
                         $current['revenue'],
                         0,
                         ',',
                         '.'
                     ),
 
-                'growth' =>
-                    $this->calculateGrowth(
-                        $current['revenue'],
-                        $previous['revenue']
-                    ),
+                'growth' => $this->calculateGrowth(
+                    $current['revenue'],
+                    $previous['revenue']
+                ),
 
-                'description' =>
-                    'Total subtotal seluruh item yang telah dibayar.',
+                'description' => 'Total subtotal seluruh item yang telah dibayar.',
 
-                'icon' =>
-                    'heroicon-o-banknotes',
+                'icon' => 'heroicon-o-banknotes',
 
-                'color' =>
-                    '#10b981',
+                'color' => '#10b981',
 
-                'soft_color' =>
-                    'rgba(16, 185, 129, 0.12)',
+                'soft_color' => 'rgba(16, 185, 129, 0.12)',
             ],
 
             [
-                'label' =>
-                    'Jumlah Nota',
+                'label' => 'Jumlah Nota',
 
-                'value' =>
-                    number_format(
-                        $current['transactions']
-                    ),
+                'value' => number_format(
+                    $current['transactions']
+                ),
 
-                'growth' =>
-                    $this->calculateGrowth(
-                        $current['transactions'],
-                        $previous['transactions']
-                    ),
+                'growth' => $this->calculateGrowth(
+                    $current['transactions'],
+                    $previous['transactions']
+                ),
 
-                'description' =>
-                    'Dihitung berdasarkan nomor nota transaksi yang unik.',
+                'description' => 'Dihitung berdasarkan nomor nota transaksi yang unik.',
 
-                'icon' =>
-                    'heroicon-o-receipt-percent',
+                'icon' => 'heroicon-o-receipt-percent',
 
-                'color' =>
-                    '#3b82f6',
+                'color' => '#3b82f6',
 
-                'soft_color' =>
-                    'rgba(59, 130, 246, 0.12)',
+                'soft_color' => 'rgba(59, 130, 246, 0.12)',
             ],
 
             [
-                'label' =>
-                    'Item Terjual',
+                'label' => 'Item Terjual',
 
-                'value' =>
-                    number_format(
-                        $current['items']
-                    ),
+                'value' => number_format(
+                    $current['items']
+                ),
 
-                'growth' =>
-                    $this->calculateGrowth(
-                        $current['items'],
-                        $previous['items']
-                    ),
+                'growth' => $this->calculateGrowth(
+                    $current['items'],
+                    $previous['items']
+                ),
 
-                'description' =>
-                    'Total kuantitas seluruh menu yang terjual.',
+                'description' => 'Total kuantitas seluruh menu yang terjual.',
 
-                'icon' =>
-                    'heroicon-o-shopping-bag',
+                'icon' => 'heroicon-o-shopping-bag',
 
-                'color' =>
-                    '#f59e0b',
+                'color' => '#f59e0b',
 
-                'soft_color' =>
-                    'rgba(245, 158, 11, 0.12)',
+                'soft_color' => 'rgba(245, 158, 11, 0.12)',
             ],
 
             [
-                'label' =>
-                    'Total Pembelian',
+                'label' => 'Total Pembelian',
 
-                'value' =>
-                    'Rp '
-                    . number_format(
-                        $current['purchases'],
-                        0,
-                        ',',
-                        '.'
-                    ),
+                'value' => 'Rp '
+                .number_format(
+                    $current['purchases'],
+                    0,
+                    ',',
+                    '.'
+                ),
 
-                'growth' =>
-                    $this->calculateGrowth(
-                        $current['purchases'],
-                        $previous['purchases']
-                    ),
+                'growth' => $this->calculateGrowth(
+                    $current['purchases'],
+                    $previous['purchases']
+                ),
 
-                'description' =>
-                    'Total pembelian bahan dan kebutuhan operasional.',
+                'description' => 'Total pembelian bahan dan kebutuhan operasional.',
 
-                'icon' =>
-                    'heroicon-o-shopping-cart',
+                'icon' => 'heroicon-o-shopping-cart',
 
-                'color' =>
-                    '#f43f5e',
+                'color' => '#f43f5e',
 
-                'soft_color' =>
-                    'rgba(244, 63, 94, 0.12)',
+                'soft_color' => 'rgba(244, 63, 94, 0.12)',
             ],
 
             [
-                'label' =>
-                    'Rata-rata Nilai Nota',
+                'label' => 'Rata-rata Nilai Nota',
 
-                'value' =>
-                    'Rp '
-                    . number_format(
-                        $current[
-                            'average_transaction'
-                        ],
-                        0,
-                        ',',
-                        '.'
-                    ),
+                'value' => 'Rp '
+                .number_format(
+                    $current[
+                        'average_transaction'
+                    ],
+                    0,
+                    ',',
+                    '.'
+                ),
 
-                'growth' =>
-                    $this->calculateGrowth(
-                        $current[
-                            'average_transaction'
-                        ],
-                        $previous[
-                            'average_transaction'
-                        ]
-                    ),
+                'growth' => $this->calculateGrowth(
+                    $current[
+                        'average_transaction'
+                    ],
+                    $previous[
+                        'average_transaction'
+                    ]
+                ),
 
-                'description' =>
-                    'Rata-rata pendapatan yang dihasilkan setiap nota.',
+                'description' => 'Rata-rata pendapatan yang dihasilkan setiap nota.',
 
-                'icon' =>
-                    'heroicon-o-calculator',
+                'icon' => 'heroicon-o-calculator',
 
-                'color' =>
-                    '#8b5cf6',
+                'color' => '#8b5cf6',
 
-                'soft_color' =>
-                    'rgba(139, 92, 246, 0.12)',
+                'soft_color' => 'rgba(139, 92, 246, 0.12)',
             ],
 
             [
-                'label' =>
-                    'Rasio Pembelian',
+                'label' => 'Rasio Pembelian',
 
-                'value' =>
-                    number_format(
-                        $current['purchase_ratio'],
-                        1,
-                        ',',
-                        '.'
-                    )
-                    . '%',
+                'value' => number_format(
+                    $current['purchase_ratio'],
+                    1,
+                    ',',
+                    '.'
+                )
+                .'%',
 
                 'growth' => null,
 
-                'comparison' =>
-                    sprintf(
-                        '%s%.1f poin dibanding periode sebelumnya',
-                        (
-                            $current['purchase_ratio']
-                            - $previous['purchase_ratio']
-                        ) >= 0
-                            ? '+'
-                            : '',
+                'comparison' => sprintf(
+                    '%s%.1f poin dibanding periode sebelumnya',
+                    (
                         $current['purchase_ratio']
                         - $previous['purchase_ratio']
-                    ),
+                    ) >= 0
+                        ? '+'
+                        : '',
+                    $current['purchase_ratio']
+                    - $previous['purchase_ratio']
+                ),
 
-                'description' =>
-                    'Perbandingan total pembelian terhadap pendapatan.',
+                'description' => 'Perbandingan total pembelian terhadap pendapatan.',
 
-                'icon' =>
-                    'heroicon-o-scale',
+                'icon' => 'heroicon-o-scale',
 
-                'color' =>
-                    '#06b6d4',
+                'color' => '#06b6d4',
 
-                'soft_color' =>
-                    'rgba(6, 182, 212, 0.12)',
+                'soft_color' => 'rgba(6, 182, 212, 0.12)',
             ],
         ];
     }
@@ -721,38 +768,30 @@ class BusinessIntelligence extends Page implements HasForms
             $insights[] = [
                 'type' => 'info',
 
-                'title' =>
-                    'Data Pembanding Pendapatan Belum Tersedia',
+                'title' => 'Data Pembanding Pendapatan Belum Tersedia',
 
-                'finding' =>
-                    sprintf(
-                        'Pendapatan periode ini tercatat sebesar Rp %s.',
-                        number_format(
-                            $currentMetrics['revenue'],
-                            0,
-                            ',',
-                            '.'
-                        )
-                    ),
+                'finding' => sprintf(
+                    'Pendapatan periode ini tercatat sebesar Rp %s.',
+                    number_format(
+                        $currentMetrics['revenue'],
+                        0,
+                        ',',
+                        '.'
+                    )
+                ),
 
-                'evidence' =>
-                    'Periode sebelumnya belum memiliki nilai pendapatan yang dapat digunakan sebagai pembanding.',
+                'evidence' => 'Periode sebelumnya belum memiliki nilai pendapatan yang dapat digunakan sebagai pembanding.',
 
-                'interpretation' =>
-                    'Sistem belum dapat menyimpulkan kenaikan atau penurunan pendapatan secara persentase.',
+                'interpretation' => 'Sistem belum dapat menyimpulkan kenaikan atau penurunan pendapatan secara persentase.',
 
-                'recommendation' =>
-                    'Kumpulkan data secara konsisten agar analisis tren pendapatan menjadi lebih kuat.',
+                'recommendation' => 'Kumpulkan data secara konsisten agar analisis tren pendapatan menjadi lebih kuat.',
 
                 'method' => [
-                    'name' =>
-                        'Perbandingan Periode',
+                'name' => 'Perbandingan Periode',
 
-                    'formula' =>
-                        '(Pendapatan sekarang - sebelumnya) ÷ sebelumnya × 100%',
+                'formula' => '(Pendapatan sekarang - sebelumnya) ÷ sebelumnya × 100%',
 
-                    'result' =>
-                        'Belum dapat dihitung',
+                'result' => 'Belum dapat dihitung',
                 ],
             ];
         } elseif (
@@ -762,53 +801,45 @@ class BusinessIntelligence extends Page implements HasForms
             $insights[] = [
                 'type' => 'danger',
 
-                'title' =>
-                    'Pendapatan Mengalami Penurunan',
+                'title' => 'Pendapatan Mengalami Penurunan',
 
-                'finding' =>
-                    sprintf(
-                        'Pendapatan turun %.1f%% dibanding periode sebelumnya.',
-                        abs($revenueGrowth)
+                'finding' => sprintf(
+                    'Pendapatan turun %.1f%% dibanding periode sebelumnya.',
+                    abs($revenueGrowth)
+                ),
+
+                'evidence' => sprintf(
+                    'Pendapatan saat ini Rp %s, sedangkan periode sebelumnya Rp %s.',
+                    number_format(
+                        $currentMetrics['revenue'],
+                        0,
+                        ',',
+                        '.'
                     ),
+                    number_format(
+                        $previousMetrics['revenue'],
+                        0,
+                        ',',
+                        '.'
+                    )
+                ),
 
-                'evidence' =>
-                    sprintf(
-                        'Pendapatan saat ini Rp %s, sedangkan periode sebelumnya Rp %s.',
-                        number_format(
-                            $currentMetrics['revenue'],
-                            0,
-                            ',',
-                            '.'
-                        ),
-                        number_format(
-                            $previousMetrics['revenue'],
-                            0,
-                            ',',
-                            '.'
-                        )
-                    ),
+                'interpretation' => 'Penurunan telah melewati ambang perubahan berarti sebesar 10%.',
 
-                'interpretation' =>
-                    'Penurunan telah melewati ambang perubahan berarti sebesar 10%.',
-
-                'recommendation' =>
-                    'Evaluasi menu yang menurun, jam operasional, ketersediaan produk, harga, dan aktivitas promosi.',
+                'recommendation' => 'Evaluasi menu yang menurun, jam operasional, ketersediaan produk, harga, dan aktivitas promosi.',
 
                 'method' => [
-                    'name' =>
-                        'Perbandingan Periode',
+                'name' => 'Perbandingan Periode',
 
-                    'formula' =>
-                        '(Saat ini - sebelumnya) ÷ sebelumnya × 100%',
+                'formula' => '(Saat ini - sebelumnya) ÷ sebelumnya × 100%',
 
-                    'result' =>
-                        number_format(
-                            $revenueGrowth,
-                            1,
-                            ',',
-                            '.'
-                        )
-                        . '%',
+                'result' => number_format(
+                    $revenueGrowth,
+                    1,
+                    ',',
+                    '.'
+                )
+                    .'%',
                 ],
             ];
         } elseif (
@@ -818,104 +849,88 @@ class BusinessIntelligence extends Page implements HasForms
             $insights[] = [
                 'type' => 'success',
 
-                'title' =>
-                    'Pendapatan Mengalami Pertumbuhan',
+                'title' => 'Pendapatan Mengalami Pertumbuhan',
 
-                'finding' =>
-                    sprintf(
-                        'Pendapatan meningkat %.1f%% dibanding periode sebelumnya.',
-                        $revenueGrowth
+                'finding' => sprintf(
+                    'Pendapatan meningkat %.1f%% dibanding periode sebelumnya.',
+                    $revenueGrowth
+                ),
+
+                'evidence' => sprintf(
+                    'Pendapatan bertambah dari Rp %s menjadi Rp %s.',
+                    number_format(
+                        $previousMetrics['revenue'],
+                        0,
+                        ',',
+                        '.'
                     ),
+                    number_format(
+                        $currentMetrics['revenue'],
+                        0,
+                        ',',
+                        '.'
+                    )
+                ),
 
-                'evidence' =>
-                    sprintf(
-                        'Pendapatan bertambah dari Rp %s menjadi Rp %s.',
-                        number_format(
-                            $previousMetrics['revenue'],
-                            0,
-                            ',',
-                            '.'
-                        ),
-                        number_format(
-                            $currentMetrics['revenue'],
-                            0,
-                            ',',
-                            '.'
-                        )
-                    ),
+                'interpretation' => 'Pertumbuhan telah melewati ambang perubahan berarti sebesar 10%.',
 
-                'interpretation' =>
-                    'Pertumbuhan telah melewati ambang perubahan berarti sebesar 10%.',
-
-                'recommendation' =>
-                    'Pertahankan strategi yang memberikan hasil positif dan pastikan stok menu unggulan tetap tersedia.',
+                'recommendation' => 'Pertahankan strategi yang memberikan hasil positif dan pastikan stok menu unggulan tetap tersedia.',
 
                 'method' => [
-                    'name' =>
-                        'Perbandingan Periode',
+                'name' => 'Perbandingan Periode',
 
-                    'formula' =>
-                        '(Saat ini - sebelumnya) ÷ sebelumnya × 100%',
+                'formula' => '(Saat ini - sebelumnya) ÷ sebelumnya × 100%',
 
-                    'result' =>
-                        '+'
-                        . number_format(
-                            $revenueGrowth,
-                            1,
-                            ',',
-                            '.'
-                        )
-                        . '%',
+                'result' => '+'
+                    .number_format(
+                        $revenueGrowth,
+                        1,
+                        ',',
+                        '.'
+                    )
+                    .'%',
                 ],
             ];
         } else {
             $insights[] = [
                 'type' => 'info',
 
-                'title' =>
-                    'Pendapatan Relatif Stabil',
+                'title' => 'Pendapatan Relatif Stabil',
 
-                'finding' =>
-                    sprintf(
-                        'Perubahan pendapatan sebesar %s%.1f%%.',
-                        $revenueGrowth >= 0
-                            ? '+'
-                            : '',
-                        $revenueGrowth
-                    ),
+                'finding' => sprintf(
+                    'Perubahan pendapatan sebesar %s%.1f%%.',
+                    $revenueGrowth >= 0
+                        ? '+'
+                        : '',
+                    $revenueGrowth
+                ),
 
-                'evidence' =>
-                    sprintf(
-                        'Pendapatan periode ini sebesar Rp %s.',
-                        number_format(
-                            $currentMetrics['revenue'],
-                            0,
-                            ',',
-                            '.'
-                        )
-                    ),
+                'evidence' => sprintf(
+                    'Pendapatan periode ini sebesar Rp %s.',
+                    number_format(
+                        $currentMetrics['revenue'],
+                        0,
+                        ',',
+                        '.'
+                    )
+                ),
 
-                'interpretation' =>
-                    'Perubahan belum melewati ambang perubahan berarti sebesar 10%.',
+                'interpretation' => 'Perubahan belum melewati ambang perubahan berarti sebesar 10%.',
 
-                'recommendation' =>
-                    'Pertahankan konsistensi operasional sambil memantau perubahan pada periode berikutnya.',
+                'recommendation' => 'Pertahankan konsistensi operasional sambil memantau perubahan pada periode berikutnya.',
 
                 'method' => [
-                    'name' =>
-                        'Perbandingan Periode',
+                'name' => 'Perbandingan Periode',
 
-                    'formula' =>
-                        '(Saat ini - sebelumnya) ÷ sebelumnya × 100%',
+                'formula' => '(Saat ini - sebelumnya) ÷ sebelumnya × 100%',
 
-                    'result' =>
-                        number_format(
-                            $revenueGrowth,
-                            1,
-                            ',',
-                            '.'
-                        )
-                        . '%',
+                'result' => number_format(
+                    $revenueGrowth,
+                    1,
+                    ',',
+                    '.'
+                )
+                    .'%',
                 ],
             ];
         }
@@ -932,73 +947,64 @@ class BusinessIntelligence extends Page implements HasForms
 
         if ($averageGrowth !== null) {
             $insights[] = [
-                'type' =>
-                    $averageGrowth >= 0
+                'type' => $averageGrowth >= 0
                         ? 'opportunity'
                         : 'warning',
 
-                'title' =>
-                    $averageGrowth >= 0
+                'title' => $averageGrowth >= 0
                         ? 'Nilai Rata-rata Nota Meningkat'
                         : 'Nilai Rata-rata Nota Menurun',
 
-                'finding' =>
-                    sprintf(
-                        'Rata-rata nilai nota saat ini Rp %s.',
-                        number_format(
-                            $currentMetrics[
-                                'average_transaction'
-                            ],
-                            0,
-                            ',',
-                            '.'
-                        )
-                    ),
+                'finding' => sprintf(
+                    'Rata-rata nilai nota saat ini Rp %s.',
+                    number_format(
+                        $currentMetrics[
+                            'average_transaction'
+                        ],
+                        0,
+                        ',',
+                        '.'
+                    )
+                ),
 
-                'evidence' =>
-                    sprintf(
-                        'Terjadi perubahan %s%.1f%% dibanding rata-rata Rp %s pada periode sebelumnya.',
-                        $averageGrowth >= 0
-                            ? '+'
-                            : '',
-                        $averageGrowth,
-                        number_format(
-                            $previousMetrics[
-                                'average_transaction'
-                            ],
-                            0,
-                            ',',
-                            '.'
-                        )
-                    ),
-
-                'interpretation' =>
+                'evidence' => sprintf(
+                    'Terjadi perubahan %s%.1f%% dibanding rata-rata Rp %s pada periode sebelumnya.',
                     $averageGrowth >= 0
+                        ? '+'
+                        : '',
+                    $averageGrowth,
+                    number_format(
+                        $previousMetrics[
+                            'average_transaction'
+                        ],
+                        0,
+                        ',',
+                        '.'
+                    )
+                ),
+
+                'interpretation' => $averageGrowth >= 0
                         ? 'Pelanggan rata-rata membelanjakan nilai yang lebih besar pada setiap nota.'
                         : 'Nilai belanja pelanggan pada setiap nota mengalami penurunan.',
 
-                'recommendation' =>
-                    $averageGrowth >= 0
+                'recommendation' => $averageGrowth >= 0
                         ? 'Pertimbangkan mempertahankan bundling dan rekomendasi menu yang efektif.'
                         : 'Pertimbangkan paket bundling, upselling, atau rekomendasi menu tambahan.',
 
                 'method' => [
-                    'name' =>
-                        'Average Transaction Value',
+                'name' => 'Average Transaction Value',
 
-                    'formula' =>
-                        'Total pendapatan ÷ jumlah nota',
+                'formula' => 'Total pendapatan ÷ jumlah nota',
 
-                    'result' =>
-                        'Rp '
-                        . number_format(
-                            $currentMetrics[
-                                'average_transaction'
-                            ],
-                            0,
-                            ',',
-                            '.'
-                        ),
+                'result' => 'Rp '
+                    .number_format(
+                        $currentMetrics[
+                            'average_transaction'
+                        ],
+                        0,
+                        ',',
+                        '.'
+                    ),
                 ],
             ];
         }
@@ -1009,51 +1015,43 @@ class BusinessIntelligence extends Page implements HasForms
             $insights[] = [
                 'type' => 'opportunity',
 
-                'title' =>
-                    'Menu dengan Kontribusi Tertinggi',
+                'title' => 'Menu dengan Kontribusi Tertinggi',
 
-                'finding' =>
-                    sprintf(
-                        '%s menjadi menu dengan pendapatan tertinggi.',
-                        $topMenu['name']
+                'finding' => sprintf(
+                    '%s menjadi menu dengan pendapatan tertinggi.',
+                    $topMenu['name']
+                ),
+
+                'evidence' => sprintf(
+                    'Menu tersebut menghasilkan Rp %s dari %d item dan berkontribusi %.1f%% terhadap pendapatan.',
+                    number_format(
+                        $topMenu['revenue'],
+                        0,
+                        ',',
+                        '.'
                     ),
+                    $topMenu['quantity'],
+                    $topMenu['contribution']
+                ),
 
-                'evidence' =>
-                    sprintf(
-                        'Menu tersebut menghasilkan Rp %s dari %d item dan berkontribusi %.1f%% terhadap pendapatan.',
-                        number_format(
-                            $topMenu['revenue'],
-                            0,
-                            ',',
-                            '.'
-                        ),
-                        $topMenu['quantity'],
-                        $topMenu['contribution']
-                    ),
+                'interpretation' => sprintf(
+                    'Menu termasuk kelompok ABC %s dan kategori performa %s.',
+                    $topMenu['abc'],
+                    $topMenu['matrix']
+                ),
 
-                'interpretation' =>
-                    sprintf(
-                        'Menu termasuk kelompok ABC %s dan kategori performa %s.',
-                        $topMenu['abc'],
-                        $topMenu['matrix']
-                    ),
-
-                'recommendation' =>
-                    'Jaga ketersediaan bahan, kualitas rasa, dan tampilkan menu ini pada area promosi utama.',
+                'recommendation' => 'Jaga ketersediaan bahan, kualitas rasa, dan tampilkan menu ini pada area promosi utama.',
 
                 'method' => [
-                    'name' =>
-                        'Pareto / ABC',
+                'name' => 'Pareto / ABC',
 
-                    'formula' =>
-                        'Pendapatan menu ÷ total pendapatan × 100%',
+                'formula' => 'Pendapatan menu ÷ total pendapatan × 100%',
 
-                    'result' =>
-                        sprintf(
-                            'Kontribusi %.1f%% • Kelas %s',
-                            $topMenu['contribution'],
-                            $topMenu['abc']
-                        ),
+                'result' => sprintf(
+                    'Kontribusi %.1f%% • Kelas %s',
+                    $topMenu['contribution'],
+                    $topMenu['abc']
+                ),
                 ],
             ];
         }
@@ -1067,41 +1065,33 @@ class BusinessIntelligence extends Page implements HasForms
             $insights[] = [
                 'type' => 'success',
 
-                'title' =>
-                    'Jam Puncak Operasional',
+                'title' => 'Jam Puncak Operasional',
 
-                'finding' =>
-                    sprintf(
-                        '%s pukul %02d:00–%02d:00 merupakan periode transaksi tersibuk.',
-                        $peak['day_name'],
-                        $peak['hour'],
-                        ($peak['hour'] + 1) % 24
-                    ),
+                'finding' => sprintf(
+                    '%s pukul %02d:00–%02d:00 merupakan periode transaksi tersibuk.',
+                    $peak['day_name'],
+                    $peak['hour'],
+                    ($peak['hour'] + 1) % 24
+                ),
 
-                'evidence' =>
-                    sprintf(
-                        'Terdapat %d nota transaksi pada kombinasi hari dan jam tersebut.',
-                        $peak['transactions']
-                    ),
+                'evidence' => sprintf(
+                    'Terdapat %d nota transaksi pada kombinasi hari dan jam tersebut.',
+                    $peak['transactions']
+                ),
 
-                'interpretation' =>
-                    'Permintaan pelanggan paling tinggi terjadi pada rentang waktu tersebut.',
+                'interpretation' => 'Permintaan pelanggan paling tinggi terjadi pada rentang waktu tersebut.',
 
-                'recommendation' =>
-                    'Pastikan staf, bahan baku, dan kesiapan pelayanan lebih optimal menjelang jam puncak.',
+                'recommendation' => 'Pastikan staf, bahan baku, dan kesiapan pelayanan lebih optimal menjelang jam puncak.',
 
                 'method' => [
-                    'name' =>
-                        'Distribusi Hari dan Jam',
+                'name' => 'Distribusi Hari dan Jam',
 
-                    'formula' =>
-                        'Jumlah nomor nota unik per hari dan jam',
+                'formula' => 'Jumlah nomor nota unik per hari dan jam',
 
-                    'result' =>
-                        sprintf(
-                            '%d nota',
-                            $peak['transactions']
-                        ),
+                'result' => sprintf(
+                    '%d nota',
+                    $peak['transactions']
+                ),
                 ],
             ];
         }
@@ -1111,8 +1101,7 @@ class BusinessIntelligence extends Page implements HasForms
             - $previousMetrics['purchase_ratio'];
 
         $insights[] = [
-            'type' =>
-                $ratioDifference
+            'type' => $ratioDifference
                     > self::PURCHASE_RATIO_THRESHOLD
                     ? 'warning'
                     : (
@@ -1122,64 +1111,56 @@ class BusinessIntelligence extends Page implements HasForms
                             : 'info'
                     ),
 
-            'title' =>
-                'Rasio Pembelian terhadap Pendapatan',
+            'title' => 'Rasio Pembelian terhadap Pendapatan',
 
-            'finding' =>
-                sprintf(
-                    'Pembelian setara dengan %.1f%% dari pendapatan periode ini.',
-                    $currentMetrics['purchase_ratio']
+            'finding' => sprintf(
+                'Pembelian setara dengan %.1f%% dari pendapatan periode ini.',
+                $currentMetrics['purchase_ratio']
+            ),
+
+            'evidence' => sprintf(
+                'Total pembelian Rp %s dan pendapatan Rp %s.',
+                number_format(
+                    $currentMetrics['purchases'],
+                    0,
+                    ',',
+                    '.'
                 ),
+                number_format(
+                    $currentMetrics['revenue'],
+                    0,
+                    ',',
+                    '.'
+                )
+            ),
 
-            'evidence' =>
-                sprintf(
-                    'Total pembelian Rp %s dan pendapatan Rp %s.',
-                    number_format(
-                        $currentMetrics['purchases'],
-                        0,
-                        ',',
-                        '.'
-                    ),
-                    number_format(
-                        $currentMetrics['revenue'],
-                        0,
-                        ',',
-                        '.'
-                    )
-                ),
-
-            'interpretation' =>
-                sprintf(
-                    'Rasio berubah %s%.1f poin dari periode sebelumnya.',
-                    $ratioDifference >= 0
-                        ? '+'
-                        : '',
-                    $ratioDifference
-                ),
-
-            'recommendation' =>
+            'interpretation' => sprintf(
+                'Rasio berubah %s%.1f poin dari periode sebelumnya.',
+                $ratioDifference >= 0
+                    ? '+'
+                    : '',
                 $ratioDifference
+            ),
+
+            'recommendation' => $ratioDifference
                     > self::PURCHASE_RATIO_THRESHOLD
                     ? 'Periksa kenaikan harga bahan, volume pembelian, dan efisiensi penggunaan bahan.'
                     : 'Pertahankan pencatatan pembelian dan pantau perubahan rasio secara berkala.',
 
             'method' => [
-                'name' =>
-                    'Purchase-to-Revenue Ratio',
+            'name' => 'Purchase-to-Revenue Ratio',
 
-                'formula' =>
-                    'Total pembelian ÷ total pendapatan × 100%',
+            'formula' => 'Total pembelian ÷ total pendapatan × 100%',
 
-                'result' =>
-                    number_format(
-                        $currentMetrics[
-                            'purchase_ratio'
-                        ],
-                        1,
-                        ',',
-                        '.'
-                    )
-                    . '%',
+            'result' => number_format(
+                $currentMetrics[
+                    'purchase_ratio'
+                ],
+                1,
+                ',',
+                '.'
+            )
+                .'%',
             ],
         ];
 
@@ -1200,41 +1181,33 @@ class BusinessIntelligence extends Page implements HasForms
             $insights[] = [
                 'type' => 'closing_note',
 
-                'title' =>
-                    'Catatan Operasional Admin',
+                'title' => 'Catatan Operasional Admin',
 
-                'finding' =>
-                    $closing->notes,
+                'finding' => $closing->notes,
 
-                'evidence' =>
-                    sprintf(
-                        'Disampaikan pada closing hari operasional #%s tanggal %s.',
-                        $closing->operating_day,
-                        $closing->created_at
-                            ->timezone(
-                                self::TIMEZONE
-                            )
-                            ->format(
-                                'd/m/Y H:i'
-                            )
-                    ),
+                'evidence' => sprintf(
+                    'Disampaikan pada closing hari operasional #%s tanggal %s.',
+                    $closing->operating_day,
+                    $closing->created_at
+                        ->timezone(
+                            self::TIMEZONE
+                        )
+                        ->format(
+                            'd/m/Y H:i'
+                        )
+                ),
 
-                'interpretation' =>
-                    'Catatan admin memberikan konteks operasional yang tidak selalu terlihat langsung dari angka.',
+                'interpretation' => 'Catatan admin memberikan konteks operasional yang tidak selalu terlihat langsung dari angka.',
 
-                'recommendation' =>
-                    'Gunakan catatan ini sebagai bahan pendukung ketika mengevaluasi perubahan indikator bisnis.',
+                'recommendation' => 'Gunakan catatan ini sebagai bahan pendukung ketika mengevaluasi perubahan indikator bisnis.',
 
                 'method' => [
-                    'name' =>
-                        'Informasi Kualitatif',
+                'name' => 'Informasi Kualitatif',
 
-                    'formula' =>
-                        'Catatan penutupan kas oleh Admin',
+                'formula' => 'Catatan penutupan kas oleh Admin',
 
-                    'result' =>
-                        'Hari operasional #'
-                        . $closing->operating_day,
+                'result' => 'Hari operasional #'
+                    .$closing->operating_day,
                 ],
             ];
         }
@@ -1272,30 +1245,23 @@ class BusinessIntelligence extends Page implements HasForms
                     );
 
                     return [
-                        'menu_id' =>
-                            $first->menu_id,
+                        'menu_id' => $first->menu_id,
 
-                        'name' =>
-                            $first->menu?->name
+                        'name' => $first->menu?->name
                             ?? 'Menu tidak tersedia',
 
-                        'category' =>
-                            $first->menu?->category
+                        'category' => $first->menu?->category
                             ?? '-',
 
-                        'quantity' =>
-                            $quantity,
+                        'quantity' => $quantity,
 
-                        'revenue' =>
-                            $revenue,
+                        'revenue' => $revenue,
 
-                        'transactions' =>
-                            $this->countTransactions(
-                                $rows
-                            ),
+                        'transactions' => $this->countTransactions(
+                            $rows
+                        ),
 
-                        'contribution' =>
-                            $totalRevenue > 0
+                        'contribution' => $totalRevenue > 0
                                 ? (
                                     $revenue
                                     / $totalRevenue
@@ -1333,37 +1299,30 @@ class BusinessIntelligence extends Page implements HasForms
                         $menu['contribution'];
 
                     $abc = match (true) {
-                        $beforeContribution < 80 =>
-                            'A',
+                        $beforeContribution < 80 => 'A',
 
-                        $beforeContribution < 95 =>
-                            'B',
+                        $beforeContribution < 95 => 'B',
 
-                        default =>
-                            'C',
+                        default => 'C',
                     };
 
                     $matrix = match (true) {
                         $menu['quantity']
                             >= $quantityMedian
                             && $menu['revenue']
-                            >= $revenueMedian =>
-                                'Bintang',
+                            >= $revenueMedian => 'Bintang',
 
                         $menu['quantity']
                             >= $quantityMedian
                             && $menu['revenue']
-                            < $revenueMedian =>
-                                'Populer',
+                            < $revenueMedian => 'Populer',
 
                         $menu['quantity']
                             < $quantityMedian
                             && $menu['revenue']
-                            >= $revenueMedian =>
-                                'Potensial',
+                            >= $revenueMedian => 'Potensial',
 
-                        default =>
-                            'Kurang Diminati',
+                        default => 'Kurang Diminati',
                     };
 
                     return [
@@ -1371,11 +1330,10 @@ class BusinessIntelligence extends Page implements HasForms
 
                         'abc' => $abc,
 
-                        'cumulative_contribution' =>
-                            min(
-                                100,
-                                $cumulativeContribution
-                            ),
+                        'cumulative_contribution' => min(
+                            100,
+                            $cumulativeContribution
+                        ),
 
                         'matrix' => $matrix,
                     ];
@@ -1426,9 +1384,9 @@ class BusinessIntelligence extends Page implements HasForms
             $transactionKey =
                 $sale->transaction_id
                     ? 'transaction-'
-                        . $sale->transaction_id
+                        .$sale->transaction_id
                     : 'legacy-'
-                        . $sale->id;
+                        .$sale->id;
 
             $buckets[
                 $dayNumber
@@ -1476,16 +1434,13 @@ class BusinessIntelligence extends Page implements HasForms
                     > $peak['transactions']
                 ) {
                     $peak = [
-                        'day_number' =>
-                            $dayNumber,
+                        'day_number' => $dayNumber,
 
-                        'day_name' =>
-                            $dayName,
+                        'day_name' => $dayName,
 
                         'hour' => $hour,
 
-                        'transactions' =>
-                            $count,
+                        'transactions' => $count,
                     ];
                 }
 
@@ -1628,6 +1583,32 @@ class BusinessIntelligence extends Page implements HasForms
         ) / 2;
     }
 
+    private function isCurrentMonthFilter(
+        array $filters
+    ): bool {
+        if (
+            ($filters['filter_type'] ?? 'month')
+            !== 'month'
+        ) {
+            return false;
+        }
+
+        $now = now(self::TIMEZONE);
+
+        $selectedMonth = (int) (
+            $filters['filter_month']
+            ?? $now->month
+        );
+
+        $selectedYear = (int) (
+            $filters['filter_year']
+            ?? $now->year
+        );
+
+        return $selectedMonth === $now->month
+            && $selectedYear === $now->year;
+    }
+
     private function resolveRange(
         array $filters
     ): array {
@@ -1640,16 +1621,14 @@ class BusinessIntelligence extends Page implements HasForms
         return match ($type) {
             'date' => [
                 Carbon::parse(
-                    $filters[
-                        'filter_date'
-                    ] ?? $now,
+                    $filters['filter_date']
+                        ?? $now,
                     self::TIMEZONE
                 )->startOfDay(),
 
                 Carbon::parse(
-                    $filters[
-                        'filter_date'
-                    ] ?? $now,
+                    $filters['filter_date']
+                        ?? $now,
                     self::TIMEZONE
                 )->endOfDay(),
             ],
@@ -1657,9 +1636,7 @@ class BusinessIntelligence extends Page implements HasForms
             'year' => [
                 Carbon::create(
                     (int) (
-                        $filters[
-                            'filter_year'
-                        ]
+                        $filters['filter_year']
                         ?? $now->year
                     ),
                     1,
@@ -1672,9 +1649,7 @@ class BusinessIntelligence extends Page implements HasForms
 
                 Carbon::create(
                     (int) (
-                        $filters[
-                            'filter_year'
-                        ]
+                        $filters['filter_year']
                         ?? $now->year
                     ),
                     1,
@@ -1691,48 +1666,62 @@ class BusinessIntelligence extends Page implements HasForms
                 $now
             ),
 
-            default => [
-                Carbon::create(
-                    (int) (
-                        $filters[
-                            'filter_year'
-                        ]
-                        ?? $now->year
-                    ),
-                    (int) (
-                        $filters[
-                            'filter_month'
-                        ]
-                        ?? $now->month
-                    ),
-                    1,
-                    0,
-                    0,
-                    0,
-                    self::TIMEZONE
-                )->startOfMonth(),
-
-                Carbon::create(
-                    (int) (
-                        $filters[
-                            'filter_year'
-                        ]
-                        ?? $now->year
-                    ),
-                    (int) (
-                        $filters[
-                            'filter_month'
-                        ]
-                        ?? $now->month
-                    ),
-                    1,
-                    0,
-                    0,
-                    0,
-                    self::TIMEZONE
-                )->endOfMonth(),
-            ],
+            default => $this->resolveMonthRange(
+                $filters,
+                $now
+            ),
         };
+    }
+
+    private function resolveMonthRange(
+        array $filters,
+        Carbon $now
+    ): array {
+        $selectedYear = (int) (
+            $filters['filter_year']
+            ?? $now->year
+        );
+
+        $selectedMonth = (int) (
+            $filters['filter_month']
+            ?? $now->month
+        );
+
+        $selectedDate = Carbon::create(
+            $selectedYear,
+            $selectedMonth,
+            1,
+            0,
+            0,
+            0,
+            self::TIMEZONE
+        );
+
+        $start = $selectedDate
+            ->copy()
+            ->startOfMonth();
+
+        /*
+         * Bulan berjalan hanya dianalisis sampai hari ini.
+         * Contoh: 1-15 Juli 2026.
+         */
+        if ($this->isCurrentMonthFilter($filters)) {
+            return [
+                $start,
+                $now->copy()->endOfDay(),
+            ];
+        }
+
+        /*
+         * Bulan yang sudah selesai menggunakan
+         * satu bulan penuh.
+         */
+        return [
+            $start,
+            $selectedDate
+                ->copy()
+                ->endOfMonth(),
+        ];
     }
 
     private function resolveCustomRange(
@@ -1802,23 +1791,60 @@ class BusinessIntelligence extends Page implements HasForms
                     ->endOfYear(),
             ],
 
-            'month' => [
-                $start
-                    ->copy()
-                    ->subMonthNoOverflow()
-                    ->startOfMonth(),
-
-                $start
-                    ->copy()
-                    ->subMonthNoOverflow()
-                    ->endOfMonth(),
-            ],
+            'month' => $this->resolvePreviousMonthRange(
+                $filters,
+                $start,
+                $end
+            ),
 
             default => $this->previousCustomRange(
                 $start,
                 $end
             ),
         };
+    }
+
+    private function resolvePreviousMonthRange(
+        array $filters,
+        Carbon $start,
+        Carbon $end
+    ): array {
+        $previousStart = $start
+            ->copy()
+            ->subMonthNoOverflow()
+            ->startOfMonth();
+
+        /*
+         * Bulan yang sudah selesai dibandingkan
+         * dengan satu bulan penuh sebelumnya.
+         */
+        if (! $this->isCurrentMonthFilter($filters)) {
+            return [
+                $previousStart,
+                $previousStart
+                    ->copy()
+                    ->endOfMonth(),
+            ];
+        }
+
+        /*
+         * Bulan berjalan dibandingkan dengan
+         * nomor tanggal yang sama pada bulan sebelumnya.
+         */
+        $comparisonDay = min(
+            $end->day,
+            $previousStart->daysInMonth
+        );
+
+        $previousEnd = $previousStart
+            ->copy()
+            ->day($comparisonDay)
+            ->endOfDay();
+
+        return [
+            $previousStart,
+            $previousEnd,
+        ];
     }
 
     private function previousCustomRange(
@@ -1828,17 +1854,15 @@ class BusinessIntelligence extends Page implements HasForms
         $durationInSeconds =
             $start->diffInSeconds($end);
 
-        $previousEnd =
-            $start
-                ->copy()
-                ->subSecond();
+        $previousEnd = $start
+            ->copy()
+            ->subSecond();
 
-        $previousStart =
-            $previousEnd
-                ->copy()
-                ->subSeconds(
-                    $durationInSeconds
-                );
+        $previousStart = $previousEnd
+            ->copy()
+            ->subSeconds(
+                $durationInSeconds
+            );
 
         return [
             $previousStart,
@@ -1846,43 +1870,106 @@ class BusinessIntelligence extends Page implements HasForms
         ];
     }
 
+    private function buildComparisonInfo(
+        array $filters,
+        bool $isMonthToDate
+    ): array {
+        $filterType = $filters[
+            'filter_type'
+        ] ?? 'month';
+
+        return match ($filterType) {
+            'date' => [
+                'mode' => 'Perbandingan harian',
+
+                'note' => 'Tanggal yang dipilih dibandingkan dengan satu hari sebelumnya.',
+            ],
+
+            'year' => [
+                'mode' => 'Perbandingan tahunan',
+
+                'note' => 'Tahun yang dipilih dibandingkan dengan satu tahun sebelumnya.',
+            ],
+
+            'range' => [
+                'mode' => 'Perbandingan rentang setara',
+
+                'note' => 'Rentang tanggal yang dipilih dibandingkan dengan rentang sebelumnya yang memiliki durasi sama.',
+            ],
+
+            default => $isMonthToDate
+                ? [
+                    'mode' => 'Perbandingan Month-to-Date',
+
+                    'note' => 'Bulan berjalan dibandingkan dengan jumlah hari yang sama pada bulan sebelumnya.',
+                ]
+                : [
+                    'mode' => 'Perbandingan bulanan penuh',
+
+                    'note' => 'Bulan penuh dibandingkan dengan bulan penuh sebelumnya.',
+                ],
+        };
+    }
+
     private function buildPeriodLabel(
         array $filters,
         Carbon $start,
         Carbon $end
     ): string {
-        return match (
-            $filters['filter_type']
-            ?? 'month'
-        ) {
-            'date' =>
-                $start
-                    ->locale('id')
-                    ->isoFormat(
-                        'dddd, D MMMM Y'
-                    ),
+        $type = $filters[
+            'filter_type'
+        ] ?? 'month';
 
-            'month' =>
-                $start
-                    ->locale('id')
-                    ->isoFormat(
-                        'MMMM Y'
-                    ),
-
-            'year' =>
-                $start->format('Y'),
-
-            default =>
-                sprintf(
-                    '%s sampai %s',
-                    $start->format(
-                        'd/m/Y'
-                    ),
-                    $end->format(
-                        'd/m/Y'
-                    )
+        return match ($type) {
+            'date' => $start
+                ->copy()
+                ->locale('id')
+                ->isoFormat(
+                    'dddd, D MMMM Y'
                 ),
+
+            'month' => $this->buildMonthPeriodLabel(
+                $filters,
+                $start,
+                $end
+            ),
+
+            'year' => $start->format('Y'),
+
+            default => sprintf(
+                '%s sampai %s',
+                $start->format('d/m/Y'),
+                $end->format('d/m/Y')
+            ),
         };
+    }
+
+    private function buildMonthPeriodLabel(
+        array $filters,
+        Carbon $start,
+        Carbon $end
+    ): string {
+        $monthLabel = $start
+            ->copy()
+            ->locale('id')
+            ->isoFormat('MMMM Y');
+
+        if (! $this->isCurrentMonthFilter($filters)) {
+            return $monthLabel;
+        }
+
+        return sprintf(
+            '%s — Month-to-Date (%s–%s)',
+            $monthLabel,
+            $start
+                ->copy()
+                ->locale('id')
+                ->isoFormat('D MMMM'),
+            $end
+                ->copy()
+                ->locale('id')
+                ->isoFormat('D MMMM')
+        );
     }
 
     private static function monthOptions(): array
