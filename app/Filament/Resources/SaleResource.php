@@ -23,15 +23,16 @@ class SaleResource extends Resource
 
     protected static ?string $navigationIcon = 'heroicon-o-shopping-cart';
 
-    protected static ?string $navigationGroup = 'Manajemen Penjualan';
+protected static ?string $navigationGroup =
+    'Operasional';
 
+protected static ?int $navigationSort = 1;
     protected static ?string $modelLabel = 'Transaksi';
 
     protected static ?string $pluralModelLabel = 'Transaksi Penjualan';
 
     protected static ?string $navigationLabel = 'Transaksi Penjualan';
 
-    protected static ?int $navigationSort = 2;
 
     public static function form(Form $form): Form
     {
@@ -256,37 +257,55 @@ class SaleResource extends Resource
             ->defaultSort('transaction_date', 'desc')
             ->paginated([10, 25, 50]);
     }
+   public static function shouldRegisterNavigation(): bool
+{
+    return false;
+}
 
-    public static function getPages(): array
-    {
-        return [
-            'index' => Pages\ListSales::route('/'),
-            'create' => Pages\CreateSale::route('/create'),
-            'edit' => Pages\EditSale::route('/{record}/edit'),
-        ];
-    }
+public static function getPages(): array
+{
+    return [
+        'index' => Pages\ListSales::route('/'),
+        'create' => Pages\CreateSale::route('/create'),
+        'edit' => Pages\EditSale::route('/{record}/edit'),
+    ];
+}
 
-    public static function canViewAny(): bool
-    {
-        return self::userIsOwnerOrAdmin();
-    }
+/**
+ * SaleResource lama tidak boleh diakses.
+ *
+ * Tabel sales tetap digunakan sebagai item transaksi
+ * oleh TransactionResource, dashboard, closing, dan laporan.
+ */
+public static function canViewAny(): bool
+{
+    return false;
+}
 
-    public static function canCreate(): bool
-    {
-        return self::userIsOwnerOrAdmin() && ! DailyClosing::isCurrentlyClosed();
-    }
+public static function canView(Model $record): bool
+{
+    return false;
+}
 
-    public static function canEdit(Model $record): bool
-    {
-        return $record instanceof Sale
-            && self::userIsOwner()
-            && ! $record->isLocked();
-    }
+public static function canCreate(): bool
+{
+    return false;
+}
 
-    public static function canDelete(Model $record): bool
-    {
-        return self::canEdit($record);
-    }
+public static function canEdit(Model $record): bool
+{
+    return false;
+}
+
+public static function canDelete(Model $record): bool
+{
+    return false;
+}
+
+public static function canDeleteAny(): bool
+{
+    return false;
+}
 
     private static function userIsOwner(): bool
     {

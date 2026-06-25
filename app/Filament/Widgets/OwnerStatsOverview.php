@@ -20,7 +20,7 @@ class OwnerStatsOverview extends BaseWidget
     public ?string $filterDate = null;
 
     public ?int $filterMonth = null;
-protected int|string|array $columnSpan = 'full';
+
     public ?int $filterYear = null;
 
     public static function canView(): bool
@@ -30,14 +30,25 @@ protected int|string|array $columnSpan = 'full';
 
     public function mount(): void
     {
-        $this->filterDate = now()->toDateString();
-        $this->filterMonth = now()->month;
-        $this->filterYear = now()->year;
+        $now = now('Asia/Makassar');
+
+        $this->filterDate =
+            $now->toDateString();
+
+        $this->filterMonth =
+            $now->month;
+
+        $this->filterYear =
+            $now->year;
     }
 
     #[On('filter-updated')]
-    public function updateFilter(string $type, ?string $date, ?int $month, ?int $year): void
-    {
+    public function updateFilter(
+        string $type,
+        ?string $date,
+        ?int $month,
+        ?int $year
+    ): void {
         $this->filterType = $type;
         $this->filterDate = $date;
         $this->filterMonth = $month;
@@ -47,90 +58,353 @@ protected int|string|array $columnSpan = 'full';
     protected function getStats(): array
     {
         [$start, $end] = $this->getRange();
+
         $sales = Sale::query()
             ->paid()
-            ->whereBetween('transaction_date', [$start, $end])
-            ->get(['transaction_date', 'quantity', 'total_price']);
+            ->whereBetween(
+                'transaction_date',
+                [
+                    $start,
+                    $end,
+                ]
+            )
+            ->get([
+                'id',
+                'transaction_id',
+                'transaction_date',
+                'quantity',
+                'total_price',
+            ]);
 
         $label = $this->getFilterLabel();
 
+        $totalRevenue = (float) $sales
+            ->sum('total_price');
+
+        $totalTransactions =
+            $this->countTransactions(
+                $sales
+            );
+
+        $totalItems = (int) $sales
+            ->sum('quantity');
+
         return [
-            Stat::make("Pendapatan {$label}", 'Rp ' . number_format($sales->sum('total_price'), 0, ',', '.'))
-                ->description('Total transaksi berstatus lunas')
-                ->descriptionIcon('heroicon-m-arrow-trending-up')
+            Stat::make(
+                "Pendapatan {$label}",
+                'Rp ' . number_format(
+                    $totalRevenue,
+                    0,
+                    ',',
+                    '.'
+                )
+            )
+                ->description(
+                    'Total pendapatan transaksi lunas'
+                )
+                ->descriptionIcon(
+                    'heroicon-m-arrow-trending-up'
+                )
                 ->color('success')
-                ->chart($this->buildTrend($sales, 'total_price'))
-                ->extraAttributes(['class' => 'stat-card-success']),
+                ->chart(
+                    $this->buildTrend(
+                        $sales,
+                        'total_price'
+                    )
+                )
+                ->extraAttributes([
+                    'class' =>
+                        'stat-card-success',
+                ]),
 
-            Stat::make("Transaksi {$label}", number_format($sales->count()))
-                ->description('Jumlah baris transaksi berhasil')
-                ->descriptionIcon('heroicon-m-shopping-cart')
+            Stat::make(
+                "Transaksi {$label}",
+                number_format(
+                    $totalTransactions
+                )
+            )
+                ->description(
+                    'Jumlah nota transaksi berhasil'
+                )
+                ->descriptionIcon(
+                    'heroicon-m-shopping-cart'
+                )
                 ->color('info')
-                ->chart($this->buildTrend($sales, 'transactions'))
-                ->extraAttributes(['class' => 'stat-card-info']),
+                ->chart(
+                    $this->buildTrend(
+                        $sales,
+                        'transactions'
+                    )
+                )
+                ->extraAttributes([
+                    'class' =>
+                        'stat-card-info',
+                ]),
 
-            Stat::make("Barang Terjual {$label}", number_format($sales->sum('quantity')))
-                ->description('Total kuantitas produk')
-                ->descriptionIcon('heroicon-m-cube')
+            Stat::make(
+                "Barang Terjual {$label}",
+                number_format(
+                    $totalItems
+                )
+            )
+                ->description(
+                    'Total kuantitas seluruh item'
+                )
+                ->descriptionIcon(
+                    'heroicon-m-cube'
+                )
                 ->color('warning')
-                ->chart($this->buildTrend($sales, 'quantity'))
-                ->extraAttributes(['class' => 'stat-card-warning']),
+                ->chart(
+                    $this->buildTrend(
+                        $sales,
+                        'quantity'
+                    )
+                )
+                ->extraAttributes([
+                    'class' =>
+                        'stat-card-warning',
+                ]),
         ];
     }
 
     private function getRange(): array
     {
+        $timezone = 'Asia/Makassar';
+
+        $year = (int) (
+            $this->filterYear
+            ?? now($timezone)->year
+        );
+
+        $month = (int) (
+            $this->filterMonth
+            ?? now($timezone)->month
+        );
+
         return match ($this->filterType) {
             'month' => [
-                Carbon::create((int) $this->filterYear, (int) $this->filterMonth, 1)->startOfMonth(),
-                Carbon::create((int) $this->filterYear, (int) $this->filterMonth, 1)->endOfMonth(),
+                Carbon::create(
+                    $year,
+                    $month,
+                    1,
+                    0,
+                    0,
+                    0,
+                    $timezone
+                )->startOfMonth(),
+
+                Carbon::create(
+                    $year,
+                    $month,
+                    1,
+                    0,
+                    0,
+                    0,
+                    $timezone
+                )->endOfMonth(),
             ],
+
             'year' => [
-                Carbon::create((int) $this->filterYear, 1, 1)->startOfYear(),
-                Carbon::create((int) $this->filterYear, 1, 1)->endOfYear(),
+                Carbon::create(
+                    $year,
+                    1,
+                    1,
+                    0,
+                    0,
+                    0,
+                    $timezone
+                )->startOfYear(),
+
+                Carbon::create(
+                    $year,
+                    1,
+                    1,
+                    0,
+                    0,
+                    0,
+                    $timezone
+                )->endOfYear(),
             ],
+
             default => [
-                Carbon::parse($this->filterDate ?: now())->startOfDay(),
-                Carbon::parse($this->filterDate ?: now())->endOfDay(),
+                Carbon::parse(
+                    $this->filterDate
+                        ?: now($timezone),
+                    $timezone
+                )->startOfDay(),
+
+                Carbon::parse(
+                    $this->filterDate
+                        ?: now($timezone),
+                    $timezone
+                )->endOfDay(),
             ],
         };
     }
 
-    private function buildTrend(Collection $sales, string $metric): array
-    {
-        $grouped = $sales->groupBy(function (Sale $sale): string {
-            return match ($this->filterType) {
-                'month' => $sale->transaction_date->format('Y-m-d'),
-                'year' => $sale->transaction_date->format('Y-m'),
-                default => $sale->transaction_date->format('H'),
-            };
-        });
+    private function buildTrend(
+        Collection $sales,
+        string $metric
+    ): array {
+        $grouped = $sales->groupBy(
+            function (Sale $sale): string {
+                $date = $sale
+                    ->transaction_date
+                    ->copy()
+                    ->timezone(
+                        'Asia/Makassar'
+                    );
 
-        $keys = match ($this->filterType) {
-            'month' => collect(range(1, Carbon::create((int) $this->filterYear, (int) $this->filterMonth, 1)->daysInMonth))
-                ->map(fn (int $day): string => Carbon::create((int) $this->filterYear, (int) $this->filterMonth, $day)->format('Y-m-d')),
-            'year' => collect(range(1, 12))
-                ->map(fn (int $month): string => sprintf('%04d-%02d', (int) $this->filterYear, $month)),
-            default => collect(range(0, 23))->map(fn (int $hour): string => sprintf('%02d', $hour)),
+                return match (
+                    $this->filterType
+                ) {
+                    'month' =>
+                        $date->format('Y-m-d'),
+
+                    'year' =>
+                        $date->format('Y-m'),
+
+                    default =>
+                        $date->format('H'),
+                };
+            }
+        );
+
+        $keys = match (
+            $this->filterType
+        ) {
+            'month' =>
+                collect(
+                    range(
+                        1,
+                        Carbon::create(
+                            (int) $this->filterYear,
+                            (int) $this->filterMonth,
+                            1,
+                            0,
+                            0,
+                            0,
+                            'Asia/Makassar'
+                        )->daysInMonth
+                    )
+                )->map(
+                    fn (int $day): string =>
+                        Carbon::create(
+                            (int) $this->filterYear,
+                            (int) $this->filterMonth,
+                            $day,
+                            0,
+                            0,
+                            0,
+                            'Asia/Makassar'
+                        )->format('Y-m-d')
+                ),
+
+            'year' =>
+                collect(
+                    range(1, 12)
+                )->map(
+                    fn (int $month): string =>
+                        sprintf(
+                            '%04d-%02d',
+                            (int) $this->filterYear,
+                            $month
+                        )
+                ),
+
+            default =>
+                collect(
+                    range(0, 23)
+                )->map(
+                    fn (int $hour): string =>
+                        sprintf(
+                            '%02d',
+                            $hour
+                        )
+                ),
         };
 
-        return $keys->map(function (string $key) use ($grouped, $metric): float|int {
-            $bucket = $grouped->get($key, collect());
+        return $keys
+            ->map(
+                function (
+                    string $key
+                ) use (
+                    $grouped,
+                    $metric
+                ): float|int {
+                    $bucket = $grouped->get(
+                        $key,
+                        collect()
+                    );
 
-            return match ($metric) {
-                'transactions' => $bucket->count(),
-                'quantity' => (int) $bucket->sum('quantity'),
-                default => (float) $bucket->sum('total_price'),
-            };
-        })->values()->all();
+                    return match ($metric) {
+                        'transactions' =>
+                            $this->countTransactions(
+                                $bucket
+                            ),
+
+                        'quantity' =>
+                            (int) $bucket
+                                ->sum('quantity'),
+
+                        default =>
+                            (float) $bucket
+                                ->sum('total_price'),
+                    };
+                }
+            )
+            ->values()
+            ->all();
+    }
+
+    private function countTransactions(
+        Collection $sales
+    ): int {
+        $transactionCount = $sales
+            ->whereNotNull('transaction_id')
+            ->pluck('transaction_id')
+            ->unique()
+            ->count();
+
+        $legacyTransactionCount = $sales
+            ->whereNull('transaction_id')
+            ->count();
+
+        return $transactionCount
+            + $legacyTransactionCount;
     }
 
     private function getFilterLabel(): string
     {
-        return match ($this->filterType) {
-            'month' => Carbon::create((int) $this->filterYear, (int) $this->filterMonth, 1)->locale('id')->isoFormat('MMMM Y'),
-            'year' => (string) $this->filterYear,
-            default => Carbon::parse($this->filterDate ?: now())->locale('id')->isoFormat('D MMM Y'),
+        $timezone = 'Asia/Makassar';
+
+        return match (
+            $this->filterType
+        ) {
+            'month' =>
+                Carbon::create(
+                    (int) $this->filterYear,
+                    (int) $this->filterMonth,
+                    1,
+                    0,
+                    0,
+                    0,
+                    $timezone
+                )
+                    ->locale('id')
+                    ->isoFormat('MMMM Y'),
+
+            'year' =>
+                (string) $this->filterYear,
+
+            default =>
+                Carbon::parse(
+                    $this->filterDate
+                        ?: now($timezone),
+                    $timezone
+                )
+                    ->locale('id')
+                    ->isoFormat('D MMM Y'),
         };
     }
 }

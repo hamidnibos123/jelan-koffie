@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Exports\DailyClosingExport;
 use App\Models\DailyClosing;
+use App\Models\Purchase;
 use App\Models\Sale;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Filament\Forms\Components\Section;
@@ -13,6 +14,7 @@ use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use LogicException;
@@ -25,26 +27,33 @@ class DailyCashClosing extends Page implements HasForms
 
     protected static ?string $title = 'Closing Kas';
 
-    protected static ?string $navigationIcon = 'heroicon-o-lock-closed';
+    protected static ?string $navigationIcon =
+        'heroicon-o-lock-closed';
 
-    protected static string $view = 'filament.pages.daily-cash-closing';
+    protected static string $view =
+        'filament.pages.daily-cash-closing';
 
-    protected static ?string $navigationGroup = 'Operasional Harian';
+    protected static ?string $navigationGroup =
+        'Operasional';
 
-    protected static ?string $navigationLabel = 'Closing Kas';
+    protected static ?int $navigationSort = 3;
 
-    protected static ?int $navigationSort = 1;
+    protected static ?string $navigationLabel =
+        'Closing Kas';
 
     public ?array $data = [];
 
     public static function canAccess(): bool
     {
-        return auth()->check() && auth()->user()->isAdmin();
+        return auth()->check()
+            && auth()->user()->isAdmin();
     }
 
     public function mount(): void
     {
-        $this->form->fill(['notes' => null]);
+        $this->form->fill([
+            'notes' => null,
+        ]);
     }
 
     public function form(Form $form): Form
@@ -52,12 +61,16 @@ class DailyCashClosing extends Page implements HasForms
         return $form
             ->schema([
                 Section::make('Catatan Penutupan')
-                    ->description('Tambahkan informasi penting untuk owner sebelum periode dikunci.')
+                    ->description(
+                        'Tambahkan informasi penting untuk owner sebelum periode dikunci.'
+                    )
                     ->icon('heroicon-o-pencil-square')
                     ->schema([
                         Textarea::make('notes')
                             ->label('Catatan')
-                            ->placeholder('Contoh: Penjualan meningkat karena promo atau terdapat kendala operasional.')
+                            ->placeholder(
+                                'Contoh: terdapat pembelian stok susu dan penjualan meningkat karena promo.'
+                            )
                             ->rows(3)
                             ->maxLength(1000),
                     ]),
@@ -70,68 +83,130 @@ class DailyCashClosing extends Page implements HasForms
         $formData = $this->form->getState();
 
         try {
-            $closing = DB::transaction(function () use ($formData): DailyClosing {
-                $lastClosing = DailyClosing::query()
-                    ->lockForUpdate()
-                    ->latest('id')
-                    ->first();
+            $closing = DB::transaction(
+                function () use ($formData): DailyClosing {
+                    $lastClosing = DailyClosing::query()
+                        ->lockForUpdate()
+                        ->latest('id')
+                        ->first();
 
-                if ($lastClosing && $lastClosing->new_day_started_at === null) {
-                    throw new LogicException('already_closed');
-                }
+                    /*
+                     * Ketika new_day_started_at masih null,
+                     * berarti closing terakhir belum dibuka kembali.
+                     */
+                    if (
+                        $lastClosing
+                        && $lastClosing->new_day_started_at === null
+                    ) {
+                        throw new LogicException(
+                            'already_closed'
+                        );
+                    }
 
-                $periodStart = $lastClosing?->new_day_started_at ?? now()->startOfDay();
+                    $periodStart =
+                        $lastClosing?->new_day_started_at
+                        ?? now('Asia/Makassar')->startOfDay();
 
-                $salesQuery = Sale::query()
-                    ->paid()
-                    ->where('transaction_date', '>=', $periodStart)
-                    ->where('transaction_date', '<=', now());
+                    $periodEnd =
+                        now('Asia/Makassar');
 
-                $summary = [
-                    'total_revenue' => (float) (clone $salesQuery)->sum('total_price'),
-                    'total_transactions' => (clone $salesQuery)->count(),
-                    'total_items' => (int) (clone $salesQuery)->sum('quantity'),
-                ];
+                    $summary = $this->buildSummary(
+                        $periodStart,
+                        $periodEnd
+                    );
 
-                if ($summary['total_transactions'] <= 0) {
-                    throw new LogicException('no_transactions');
-                }
+                    /*
+                     * Closing diperbolehkan selama terdapat
+                     * transaksi penjualan atau pembelian.
+                     */
+                    if (
+                        $summary['total_transactions'] <= 0
+                        && $summary['total_purchase_records'] <= 0
+                    ) {
+                        throw new LogicException(
+                            'no_activity'
+                        );
+                    }
 
-                $operatingDay = $lastClosing
-                    ? ((int) $lastClosing->operating_day + 1)
-                    : 1;
+                    $operatingDay = $lastClosing
+                        ? (int) $lastClosing->operating_day + 1
+                        : 1;
 
-                return DailyClosing::query()->create([
-                    'closing_date' => now()->toDateString(),
-                    'operating_day' => $operatingDay,
-                    'is_manually_started' => false,
-                    'total_revenue' => $summary['total_revenue'],
-                    'total_transactions' => $summary['total_transactions'],
-                    'total_items' => $summary['total_items'],
-                    'closed_by' => auth()->id(),
-                    'notes' => $formData['notes'] ?? null,
-                ]);
-            }, attempts: 3);
+                    return DailyClosing::query()->create([
+                        'closing_date' =>
+                            $periodEnd->toDateString(),
+
+                        'operating_day' =>
+                            $operatingDay,
+
+                        'is_manually_started' =>
+                            false,
+
+                        'total_revenue' =>
+                            $summary['total_revenue'],
+
+                        'cash_revenue' =>
+                            $summary['cash_revenue'],
+
+                        'total_purchases' =>
+                            $summary['total_purchases'],
+
+                        'cash_purchases' =>
+                            $summary['cash_purchases'],
+
+                        'net_cash_flow' =>
+                            $summary['net_cash_flow'],
+
+                        'total_transactions' =>
+                            $summary['total_transactions'],
+
+                        'total_items' =>
+                            $summary['total_items'],
+
+                        'total_purchase_records' =>
+                            $summary['total_purchase_records'],
+
+                        'closed_by' =>
+                            auth()->id(),
+
+                        'notes' =>
+                            $formData['notes'] ?? null,
+                    ]);
+                },
+                attempts: 3
+            );
 
             $this->clearClosingCache();
 
             Notification::make()
                 ->success()
                 ->title('Kas berhasil ditutup')
-                ->body("Hari operasional #{$closing->operating_day} telah dikunci.")
+                ->body(
+                    "Hari operasional #{$closing->operating_day} telah dikunci. Penjualan dan pembelian periode ini tidak dapat diubah."
+                )
                 ->send();
 
-            $this->form->fill(['notes' => null]);
+            $this->form->fill([
+                'notes' => null,
+            ]);
+
             $this->redirect(static::getUrl());
         } catch (LogicException $exception) {
-            $this->sendClosingLogicNotification($exception->getMessage());
+            $this->sendClosingLogicNotification(
+                $exception->getMessage()
+            );
         } catch (Throwable $exception) {
             report($exception);
 
             Notification::make()
                 ->danger()
                 ->title('Penutupan kas gagal')
-                ->body('Terjadi kesalahan saat menutup kas. Silakan coba kembali.')
+                ->body(
+                    app()->isLocal()
+                        ? $exception->getMessage()
+                        : 'Terjadi kesalahan saat menutup kas. Silakan coba kembali.'
+                )
+                ->persistent()
                 ->send();
         }
     }
@@ -139,38 +214,56 @@ class DailyCashClosing extends Page implements HasForms
     public function startNewDay(): void
     {
         try {
-            $operatingDay = DB::transaction(function (): int {
-                $lastClosing = DailyClosing::query()
-                    ->lockForUpdate()
-                    ->latest('id')
-                    ->first();
+            $operatingDay = DB::transaction(
+                function (): int {
+                    $lastClosing = DailyClosing::query()
+                        ->lockForUpdate()
+                        ->latest('id')
+                        ->first();
 
-                if (! $lastClosing || $lastClosing->new_day_started_at !== null) {
-                    throw new LogicException('cannot_start');
-                }
+                    if (
+                        ! $lastClosing
+                        || $lastClosing->new_day_started_at !== null
+                    ) {
+                        throw new LogicException(
+                            'cannot_start'
+                        );
+                    }
 
-                $lastClosing->update([
-                    'new_day_started_at' => now(),
-                    'is_manually_started' => true,
-                ]);
+                    $lastClosing->update([
+                        'new_day_started_at' =>
+                            now('Asia/Makassar'),
 
-                return (int) $lastClosing->operating_day + 1;
-            }, attempts: 3);
+                        'is_manually_started' =>
+                            true,
+                    ]);
+
+                    return (int) $lastClosing->operating_day
+                        + 1;
+                },
+                attempts: 3
+            );
 
             $this->clearClosingCache();
 
             Notification::make()
                 ->success()
                 ->title('Hari baru dimulai')
-                ->body("Hari operasional #{$operatingDay} aktif. Transaksi baru sudah dapat ditambahkan.")
+                ->body(
+                    "Hari operasional #{$operatingDay} aktif. Penjualan dan pembelian baru sudah dapat ditambahkan."
+                )
                 ->send();
 
             $this->redirect('/admin');
         } catch (LogicException) {
             Notification::make()
                 ->warning()
-                ->title('Hari baru tidak dapat dimulai')
-                ->body('Kas harus berada dalam kondisi tertutup terlebih dahulu.')
+                ->title(
+                    'Hari baru tidak dapat dimulai'
+                )
+                ->body(
+                    'Kas harus berada dalam kondisi tertutup terlebih dahulu.'
+                )
                 ->send();
         } catch (Throwable $exception) {
             report($exception);
@@ -178,14 +271,14 @@ class DailyCashClosing extends Page implements HasForms
             Notification::make()
                 ->danger()
                 ->title('Gagal memulai hari baru')
-                ->body('Terjadi kesalahan saat membuka periode operasional baru.')
+                ->body(
+                    app()->isLocal()
+                        ? $exception->getMessage()
+                        : 'Terjadi kesalahan saat membuka periode operasional baru.'
+                )
+                ->persistent()
                 ->send();
         }
-    }
-
-    public function isTodayClosed(): bool
-    {
-        return DailyClosing::isCurrentlyClosed();
     }
 
     public function canStartNewDay(): bool
@@ -195,12 +288,22 @@ class DailyCashClosing extends Page implements HasForms
 
     public function getTodaySummary(): array
     {
-        return Sale::getTodaySummary();
+        if (DailyClosing::isCurrentlyClosed()) {
+            return $this->emptySummary();
+        }
+
+        return $this->buildSummary(
+            Sale::currentOperatingPeriodStart(),
+            now('Asia/Makassar')
+        );
     }
 
     public function getLastClosing(): ?DailyClosing
     {
-        return DailyClosing::query()->latest('id')->first();
+        return DailyClosing::query()
+            ->with('closedBy')
+            ->latest('id')
+            ->first();
     }
 
     public function getCurrentOperatingDay(): int
@@ -218,16 +321,28 @@ class DailyCashClosing extends Page implements HasForms
             return null;
         }
 
-        $sales = $this->getSalesForClosing($lastClosing);
+        $pdf = Pdf::loadView(
+            'reports.daily-closing-pdf',
+            [
+                'closing' => $lastClosing,
 
-        $pdf = Pdf::loadView('reports.daily-closing-pdf', [
-            'closing' => $lastClosing,
-            'sales' => $sales,
-        ]);
+                'sales' =>
+                    $this->getSalesForClosing(
+                        $lastClosing
+                    ),
+
+                'purchases' =>
+                    $this->getPurchasesForClosing(
+                        $lastClosing
+                    ),
+            ]
+        )->setPaper('a4', 'landscape');
 
         $filename = sprintf(
             'laporan-harian-%s-op%s.pdf',
-            $lastClosing->closing_date->format('Y-m-d'),
+            $lastClosing->closing_date->format(
+                'Y-m-d'
+            ),
             $lastClosing->operating_day
         );
 
@@ -249,39 +364,238 @@ class DailyCashClosing extends Page implements HasForms
 
         $filename = sprintf(
             'laporan-harian-%s-op%s.xlsx',
-            $lastClosing->closing_date->format('Y-m-d'),
+            $lastClosing->closing_date->format(
+                'Y-m-d'
+            ),
             $lastClosing->operating_day
         );
 
-        return Excel::download(new DailyClosingExport($lastClosing), $filename);
+        return Excel::download(
+            new DailyClosingExport(
+                $lastClosing
+            ),
+            $filename
+        );
     }
 
-    private function getSalesForClosing(DailyClosing $closing)
-    {
-        $previousClosing = DailyClosing::query()
-            ->where('id', '<', $closing->id)
-            ->latest('id')
-            ->first();
-
-        $periodStart = $previousClosing?->new_day_started_at
-            ?? $closing->closing_date->copy()->startOfDay();
-
-        return Sale::query()
-            ->with('menu')
+    /**
+     * Menghitung ringkasan periode operasional.
+     *
+     * Tabel sales sekarang berisi detail item nota.
+     * Karena itu total transaksi harus dihitung berdasarkan
+     * transaction_id yang unik, bukan berdasarkan jumlah baris sales.
+     */
+    private function buildSummary(
+        $periodStart,
+        $periodEnd
+    ): array {
+        $salesQuery = Sale::query()
             ->paid()
-            ->where('transaction_date', '>=', $periodStart)
-            ->where('transaction_date', '<=', $closing->created_at)
+            ->whereBetween(
+                'transaction_date',
+                [
+                    $periodStart,
+                    $periodEnd,
+                ]
+            );
+
+        $purchaseQuery = Purchase::query()
+            ->paid()
+            ->whereBetween(
+                'purchase_date',
+                [
+                    $periodStart,
+                    $periodEnd,
+                ]
+            );
+
+        $totalRevenue = (float) (
+            clone $salesQuery
+        )->sum('total_price');
+
+        $cashRevenue = (float) (
+            clone $salesQuery
+        )
+            ->where(
+                'payment_method',
+                'cash'
+            )
+            ->sum('total_price');
+
+        $totalPurchases = (float) (
+            clone $purchaseQuery
+        )->sum('total_price');
+
+        $cashPurchases = (float) (
+            clone $purchaseQuery
+        )
+            ->where(
+                'payment_method',
+                'cash'
+            )
+            ->sum('total_price');
+
+        $totalTransactions =
+            $this->countTransactions(
+                $salesQuery
+            );
+
+        return [
+            'total_revenue' =>
+                $totalRevenue,
+
+            'cash_revenue' =>
+                $cashRevenue,
+
+            'total_purchases' =>
+                $totalPurchases,
+
+            'cash_purchases' =>
+                $cashPurchases,
+
+            'revenue_purchase_difference' =>
+                $totalRevenue
+                - $totalPurchases,
+
+            'net_cash_flow' =>
+                $cashRevenue
+                - $cashPurchases,
+
+            /*
+             * Satu transaction_id = satu nota.
+             * Data lama tanpa transaction_id dihitung per baris.
+             */
+            'total_transactions' =>
+                $totalTransactions,
+
+            /*
+             * Total item tetap dijumlahkan dari quantity
+             * seluruh detail menu.
+             */
+            'total_items' =>
+                (int) (
+                    clone $salesQuery
+                )->sum('quantity'),
+
+            'total_purchase_records' =>
+                (clone $purchaseQuery)
+                    ->count(),
+        ];
+    }
+
+    /**
+     * Menghitung jumlah nota transaksi.
+     */
+    private function countTransactions(
+        Builder $salesQuery
+    ): int {
+        $transactionCount = (clone $salesQuery)
+            ->whereNotNull('transaction_id')
+            ->distinct()
+            ->count('transaction_id');
+
+        /*
+         * Data lama yang belum memiliki transaction_id
+         * tetap dihitung sebagai satu transaksi per baris.
+         */
+        $legacyTransactionCount = (clone $salesQuery)
+            ->whereNull('transaction_id')
+            ->count();
+
+        return (int) $transactionCount
+            + (int) $legacyTransactionCount;
+    }
+
+    private function emptySummary(): array
+    {
+        return [
+            'total_revenue' => 0,
+            'cash_revenue' => 0,
+            'total_purchases' => 0,
+            'cash_purchases' => 0,
+            'revenue_purchase_difference' => 0,
+            'net_cash_flow' => 0,
+            'total_transactions' => 0,
+            'total_items' => 0,
+            'total_purchase_records' => 0,
+        ];
+    }
+
+    /**
+     * Data penjualan untuk PDF dan laporan closing.
+     */
+    public function getSalesForClosing(
+        DailyClosing $closing
+    ) {
+        return Sale::query()
+            ->with([
+                'menu',
+                'transaction',
+            ])
+            ->paid()
+            ->whereBetween(
+                'transaction_date',
+                [
+                    DailyClosing::periodStartFor(
+                        $closing
+                    ),
+
+                    $closing->created_at,
+                ]
+            )
             ->orderBy('transaction_date')
+            ->orderBy('transaction_id')
+            ->orderBy('id')
             ->get();
     }
 
-    private function sendClosingLogicNotification(string $reason): void
-    {
+    /**
+     * Data pembelian untuk PDF dan tampilan closing.
+     */
+    public function getPurchasesForClosing(
+        DailyClosing $closing
+    ) {
+        return Purchase::query()
+            ->with('createdBy')
+            ->paid()
+            ->whereBetween(
+                'purchase_date',
+                [
+                    DailyClosing::periodStartFor(
+                        $closing
+                    ),
+
+                    $closing->created_at,
+                ]
+            )
+            ->oldest('purchase_date')
+            ->get();
+    }
+
+    private function sendClosingLogicNotification(
+        string $reason
+    ): void {
         if ($reason === 'already_closed') {
             Notification::make()
                 ->warning()
                 ->title('Kas sudah ditutup')
-                ->body('Mulai hari operasional baru sebelum melakukan closing berikutnya.')
+                ->body(
+                    'Mulai hari operasional baru sebelum melakukan closing berikutnya.'
+                )
+                ->send();
+
+            return;
+        }
+
+        if ($reason === 'no_activity') {
+            Notification::make()
+                ->warning()
+                ->title(
+                    'Belum ada aktivitas operasional'
+                )
+                ->body(
+                    'Closing belum dapat dilakukan karena belum terdapat penjualan maupun pembelian.'
+                )
                 ->send();
 
             return;
@@ -289,15 +603,26 @@ class DailyCashClosing extends Page implements HasForms
 
         Notification::make()
             ->warning()
-            ->title('Belum ada transaksi')
-            ->body('Kas tidak dapat ditutup karena periode aktif belum memiliki transaksi lunas.')
+            ->title(
+                'Closing tidak dapat dilakukan'
+            )
+            ->body(
+                'Kondisi closing tidak valid. Silakan periksa kembali periode operasional.'
+            )
             ->send();
     }
 
     private function clearClosingCache(): void
     {
-        Cache::forget('current_operating_day');
-        Cache::forget('is_today_closed_' . now()->toDateString());
+        Cache::forget(
+            'current_operating_day'
+        );
+
+        Cache::forget(
+            'is_today_closed_'
+            . now('Asia/Makassar')
+                ->toDateString()
+        );
     }
 
     private function sendNoClosingNotification(): void
@@ -305,7 +630,9 @@ class DailyCashClosing extends Page implements HasForms
         Notification::make()
             ->warning()
             ->title('Tidak ada data')
-            ->body('Belum terdapat data penutupan kas.')
+            ->body(
+                'Belum terdapat data penutupan kas.'
+            )
             ->send();
     }
 }

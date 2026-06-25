@@ -1,142 +1,127 @@
 <x-filament-panels::page.simple>
-    <main class="login-stage">
-
-        <section class="login-story">
+    <div class="fixed-login">
+        {{-- Sisi kiri: visual --}}
+        <section class="fixed-login__visual">
             <img
-                class="login-story-image"
                 src="{{ asset('images/image.png') }}"
                 alt="Jelang Koffie"
+                class="fixed-login__background"
             >
 
-            <div class="login-story-overlay"></div>
-            <div class="login-story-pattern"></div>
+            <div class="fixed-login__overlay"></div>
+            <div class="fixed-login__pattern"></div>
 
-            <div class="login-story-content">
-                <div class="login-story-header">
-                    <div class="login-brand login-brand-dark">
-                        @if (filament()->getBrandLogo())
-                            <img
-                                src="{{ filament()->getBrandLogo() }}"
-                                alt="{{ filament()->getBrandName() }}"
-                            >
-                        @else
-                            <div class="login-brand-fallback">
-                                ☕
-                            </div>
-                        @endif
-
-                        <div>
-                            <div class="login-brand-name">
-                                {{ filament()->getBrandName() }}
-                            </div>
-
-                            <div class="login-brand-caption">
-                                Business command center
-                            </div>
-                        </div>
+            <div class="fixed-login__visual-content">
+                <header class="fixed-login__brand">
+                    <div class="fixed-login__brand-logo">
+                        <img
+                            src="{{ asset('images/logo.png') }}"
+                            alt="Logo Jelang Koffie"
+                        >
                     </div>
 
-                    <div class="login-online">
+                    <div>
+                        <p class="fixed-login__brand-name">
+                            Jelang Koffie
+                        </p>
+
+                        <p class="fixed-login__brand-caption">
+                            Business Intelligence Dashboard
+                        </p>
+                    </div>
+                </header>
+
+                <div class="fixed-login__headline">
+                    <span class="fixed-login__badge">
                         <span></span>
-                        Sistem aktif
-                    </div>
-                </div>
-
-                <div class="login-story-main">
-                    <span class="login-story-kicker">
-                        Operasional • Analitik • Keputusan
+                        Sistem operasional aktif
                     </span>
 
                     <h1>
-                        Kendalikan bisnis kafe dalam satu dashboard.
+                        Semua aktivitas bisnis dalam satu kendali.
                     </h1>
 
                     <p>
-                        Kelola transaksi, closing kas, laporan penjualan,
-                        dan business insight dengan lebih cepat dan terstruktur.
+                        Pantau penjualan, pembelian bahan, closing kas,
+                        laporan keuangan, dan insight bisnis dengan lebih
+                        cepat dan terstruktur.
                     </p>
                 </div>
 
-                <div class="login-features">
+                <div class="fixed-login__features">
                     <article>
-                        <div class="login-feature-icon">
-                            <x-heroicon-o-bolt class="h-5 w-5" />
+                        <div class="fixed-login__feature-icon">
+                            <x-heroicon-o-banknotes class="h-5 w-5" />
                         </div>
 
                         <div>
-                            <strong>Operasional cepat</strong>
-                            <p>Input transaksi dan closing kas lebih praktis.</p>
+                            <strong>Keuangan terpantau</strong>
+
+                            <p>
+                                Pendapatan dan pembelian tercatat dalam
+                                periode operasional yang sama.
+                            </p>
                         </div>
                     </article>
 
                     <article>
-                        <div class="login-feature-icon">
+                        <div class="fixed-login__feature-icon">
                             <x-heroicon-o-chart-bar-square class="h-5 w-5" />
                         </div>
 
                         <div>
-                            <strong>Insight otomatis</strong>
-                            <p>Temukan tren bisnis dari data penjualan.</p>
-                        </div>
-                    </article>
+                            <strong>Insight lebih cepat</strong>
 
-                    <article>
-                        <div class="login-feature-icon">
-                            <x-heroicon-o-shield-check class="h-5 w-5" />
-                        </div>
-
-                        <div>
-                            <strong>Data terlindungi</strong>
-                            <p>Riwayat transaksi tetap aman dan konsisten.</p>
+                            <p>
+                                Temukan tren penjualan dan performa menu
+                                langsung dari dashboard.
+                            </p>
                         </div>
                     </article>
                 </div>
             </div>
         </section>
 
-        <section class="login-access">
-            <div class="login-access-inner">
+        {{-- Sisi kanan: form --}}
+        <section class="fixed-login__form-side">
+            <div class="fixed-login__form-container">
+                {{-- Logo mobile --}}
+                <div class="fixed-login__mobile-brand">
+                    <div class="fixed-login__brand-logo">
+                        <img
+                            src="{{ asset('images/logo.png') }}"
+                            alt="Logo Jelang Koffie"
+                        >
+                    </div>
 
-                <div class="login-mobile-brand">
-                    <div class="login-brand">
-                        @if (filament()->getBrandLogo())
-                            <img
-                                src="{{ filament()->getBrandLogo() }}"
-                                alt="{{ filament()->getBrandName() }}"
-                            >
-                        @else
-                            <div class="login-brand-fallback">
-                                ☕
-                            </div>
-                        @endif
+                    <div>
+                        <p class="fixed-login__brand-name">
+                            Jelang Koffie
+                        </p>
 
-                        <div>
-                            <div class="login-brand-name">
-                                {{ filament()->getBrandName() }}
-                            </div>
-
-                            <div class="login-brand-caption">
-                                Business command center
-                            </div>
-                        </div>
+                        <p class="fixed-login__brand-caption">
+                            Business Intelligence Dashboard
+                        </p>
                     </div>
                 </div>
 
-                <span class="login-access-label">
-                    <x-heroicon-o-lock-closed class="h-4 w-4" />
-                    Secure access
-                </span>
+                <div class="fixed-login__form-header">
+                    <span class="fixed-login__secure-label">
+                        <x-heroicon-o-lock-closed class="h-4 w-4" />
+                        Akses aman
+                    </span>
 
-                <h2>
-                    Selamat datang kembali.
-                </h2>
+                    <h2>
+                        Selamat datang kembali
+                    </h2>
 
-                <p class="login-access-description">
-                    Masukkan email dan password untuk mengakses workspace
-                    Jelang Koffie.
-                </p>
+                    <p>
+                        Masukkan email dan password untuk masuk ke
+                        dashboard Jelang Koffie.
+                    </p>
+                </div>
 
-                <div class="login-form-wrapper">
+                <div class="fixed-login__form">
                     <x-filament-panels::form wire:submit="authenticate">
                         {{ $this->form }}
 
@@ -147,18 +132,21 @@
                     </x-filament-panels::form>
                 </div>
 
-                <div class="login-security">
-                    <div>
+                <div class="fixed-login__security">
+                    <div class="fixed-login__security-icon">
                         <x-heroicon-o-shield-check class="h-5 w-5" />
                     </div>
 
                     <p>
-                        Sesi masuk dilindungi sistem autentikasi Laravel dan
-                        akan berakhir secara otomatis saat tidak digunakan.
+                        Sistem dilindungi autentikasi Laravel. Jangan
+                        membagikan email dan password kepada orang lain.
                     </p>
                 </div>
+
+                <footer class="fixed-login__footer">
+                    © {{ now()->year }} Jelang Koffie Dashboard
+                </footer>
             </div>
         </section>
-
-    </main>
+    </div>
 </x-filament-panels::page.simple>
