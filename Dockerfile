@@ -24,13 +24,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libicu-dev \
         libpng-dev \
         libzip-dev \
-    && docker-php-ext-install \
-        bcmath \
-        gd \
-        intl \
-        pdo_mysql \
-        pdo_sqlite \
-        zip \
+   docker-php-ext-install \
+    bcmath \
+    gd \
+    intl \
+    pdo_mysql \
+    zip
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
